@@ -162,7 +162,7 @@ fun WheelThemeSwitcherBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 36.dp)
+                            .size(width = 44.dp, height = 42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onPreviousTheme)
                             .testTag("launcher_wheel_prev_theme"),
@@ -172,7 +172,7 @@ fun WheelThemeSwitcherBar(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = stringResource(R.string.launcher_wheel_prev_theme_cd),
                             tint = activeAccent,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
@@ -230,7 +230,7 @@ fun WheelThemeSwitcherBar(
 
                     Box(
                         modifier = Modifier
-                            .size(width = 36.dp, height = 36.dp)
+                            .size(width = 44.dp, height = 42.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onNextTheme)
                             .testTag("launcher_wheel_next_theme"),
@@ -240,7 +240,7 @@ fun WheelThemeSwitcherBar(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = stringResource(R.string.launcher_wheel_next_theme_cd),
                             tint = activeAccent,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -270,8 +270,15 @@ fun WheelThemeSwitcherBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            val modeHintRes = when (theme) {
+                WheelPickerTheme.HOLO_CYBER -> R.string.launcher_mode_hint_holo
+                WheelPickerTheme.GRIMOIRE_OCCULT -> R.string.launcher_mode_hint_grimoire
+                WheelPickerTheme.COSMIC_VOID -> R.string.launcher_mode_hint_cosmic
+                WheelPickerTheme.BIOPUNK_ORGANIC -> R.string.launcher_mode_hint_biopunk
+                WheelPickerTheme.STEAM_DIESEL -> R.string.launcher_mode_hint_diesel
+            }
             Text(
-                text = stringResource(R.string.launcher_wheel_hint),
+                text = stringResource(modeHintRes),
                 style = TextStyle(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Medium,
@@ -282,7 +289,7 @@ fun WheelThemeSwitcherBar(
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 WheelPickerTheme.entries.forEach { option ->
@@ -294,15 +301,22 @@ fun WheelThemeSwitcherBar(
                     )
                     Box(
                         modifier = Modifier
-                            .height(6.dp)
-                            .width(pillWidth)
                             .clip(CircleShape)
-                            .background(
-                                if (selected) option.primaryAccent else option.primaryAccent.copy(alpha = 0.28f)
-                            )
                             .clickable { onSelectTheme(option) }
-                            .testTag("launcher_wheel_dot_${option.storageKey}")
-                    )
+                            .padding(horizontal = 4.dp, vertical = 8.dp)
+                            .testTag("launcher_wheel_dot_${option.storageKey}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(6.dp)
+                                .width(pillWidth)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) option.primaryAccent else option.primaryAccent.copy(alpha = 0.32f)
+                                )
+                        )
+                    }
                 }
             }
         }

@@ -17,10 +17,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
-import com.example.data.DistractingCategory
-import com.example.data.InstalledAppInfo
-import com.example.ui.theme.SafeEmerald
-import com.example.ui.theme.SignalVermilion
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -32,23 +28,6 @@ object HoloWheelPalette {
     val IceText = Color(0xFFD8FAFF)
     val IceDim = Color(0xFF6EA8B8)
     val SparkHotCore = Color(0xFFFFFFFF)
-}
-
-fun resolveHoloAccent(
-    app: InstalledAppInfo?,
-    isBlocked: Boolean
-): Color {
-    if (app == null) return HoloWheelPalette.Cyan
-    return when {
-        isBlocked -> SignalVermilion
-        app.isException -> SafeEmerald
-        app.todayUsageMinutes >= 30 -> HoloWheelPalette.Amber
-        app.isPrompted || app.category == DistractingCategory.SOCIAL || app.category == DistractingCategory.VIDEO ->
-            HoloWheelPalette.Magenta
-        app.category == DistractingCategory.GAMES || app.category == DistractingCategory.SHOPPING ->
-            HoloWheelPalette.Amber
-        else -> HoloWheelPalette.Cyan
-    }
 }
 
 /**

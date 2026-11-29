@@ -34,7 +34,7 @@ enum class WheelPickerTheme(
     HOLO_CYBER(
         storageKey = "holo_cyber",
         displayName = "CYBER HOLO",
-        subtitle = "NEON GLASS DRUM",
+        subtitle = "VERTICAL 3D DRUM",
         backdropRes = null,
         backdropAlpha = 0f,
         primaryAccent = Color(0xFF00F0FF),
@@ -52,7 +52,7 @@ enum class WheelPickerTheme(
     GRIMOIRE_OCCULT(
         storageKey = "grimoire_occult",
         displayName = "GRIMOIRE",
-        subtitle = "OCCULT RUNE FORGE",
+        subtitle = "ROTARY RUNE DIAL",
         backdropRes = R.drawable.img_wheel_grimoire,
         backdropAlpha = 0.56f,
         primaryAccent = Color(0xFFFF6A1A),
@@ -70,7 +70,7 @@ enum class WheelPickerTheme(
     COSMIC_VOID(
         storageKey = "cosmic_void",
         displayName = "COSMIC VOID",
-        subtitle = "DEEP SPACE NEBULA",
+        subtitle = "2D STAR CHART",
         backdropRes = R.drawable.img_wheel_cosmic,
         backdropAlpha = 0.60f,
         primaryAccent = Color(0xFF66E0FF),
@@ -88,7 +88,7 @@ enum class WheelPickerTheme(
     BIOPUNK_ORGANIC(
         storageKey = "biopunk_organic",
         displayName = "BIOPUNK",
-        subtitle = "BIO-TECH CHAMBER",
+        subtitle = "CELLULAR BIO-HIVE",
         backdropRes = R.drawable.img_wheel_biopunk,
         backdropAlpha = 0.58f,
         primaryAccent = Color(0xFF7BFF2E),
@@ -106,7 +106,7 @@ enum class WheelPickerTheme(
     STEAM_DIESEL(
         storageKey = "steam_diesel",
         displayName = "STEAM-DECO",
-        subtitle = "INDUSTRIAL BRASS",
+        subtitle = "HORIZONTAL BRASS AXLE",
         backdropRes = R.drawable.img_wheel_diesel,
         backdropAlpha = 0.58f,
         primaryAccent = Color(0xFFFF9422),

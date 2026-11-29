@@ -4,6 +4,7 @@ import com.example.data.DistractingCategory
 import com.example.data.GuardSettings
 import com.example.data.InstalledAppInfo
 import com.example.launcher.behaviorProfile
+import com.example.launcher.hapticProfile
 import com.example.service.GuardSessionTracker
 import com.example.util.AppCategoryClassifier
 import com.example.util.DailyAppUsageLoader
@@ -458,5 +459,138 @@ class ScreenStopEngineTest {
             com.example.launcher.WheelPickerTheme.BIOPUNK_ORGANIC.behaviorProfile().snapDampingRatio <
                 com.example.launcher.WheelPickerTheme.GRIMOIRE_OCCULT.behaviorProfile().snapDampingRatio
         )
+    }
+
+    @Test
+    fun distinctPickerModeGeometryMath_worksAcrossAllNonScrollModes() {
+        // 1. Grimoire 360-degree rotary dial wraps cleanly around negative & overflow indices
+        assertEquals(0, com.example.launcher.wrapGrimoireIndex(0f, 12))
+        assertEquals(11, com.example.launcher.wrapGrimoireIndex(-1f, 12))
+        assertEquals(2, com.example.launcher.wrapGrimoireIndex(14.1f, 12))
+        val ringSlots = com.example.launcher.resolveGrimoireRingSlots(virtualIndex = 0f, itemCount = 20)
+        assertEquals(com.example.launcher.GRIMOIRE_VISIBLE_SLOTS, ringSlots.size)
+        assertTrue(ringSlots.any { (idx, delta) -> idx == 0 && delta == 0f })
+
+        // 2. Cosmic 2D Golden-Spiral galaxy places stars at distinct 2D coordinates & locks nearest star
+        val coords = com.example.launcher.buildCosmicGalaxyCoords(count = 25)
+        assertEquals(25, coords.size)
+        assertEquals(0f, coords[0].xDp, 0.001f)
+        assertEquals(0f, coords[0].yDp, 0.001f)
+        // Picking a point right near star #13 locks onto star #13
+        val target = coords[13]
+        assertEquals(
+            13,
+            com.example.launcher.findNearestCosmicStarIndex(coords, target.xDp + 2f, target.yDp - 2f)
+        )
+
+        // 3. Biopunk cellular petri dish partitions apps into balanced non-empty clusters with A-Z labels
+        val sampleApps = ('A'..'Z').map { ch ->
+            InstalledAppInfo(packageName = "pkg.$ch", label = "${ch}pp")
+        }
+        val clusters = com.example.launcher.partitionBiopunkClusters(sampleApps, maxCellsPerDish = 9)
+        assertEquals(3, clusters.size)
+        assertEquals(0, clusters.first().startIndex)
+        assertEquals(26, clusters.last().endExclusive)
+        assertTrue(clusters.all { (it.endExclusive - it.startIndex) in 1..9 })
+        assertTrue(clusters.first().label.startsWith("A"))
+        assertTrue(clusters.last().label.endsWith("Z"))
+        assertEquals(1, com.example.launcher.findBiopunkClusterIndexForApp(clusters, clusters[1].startIndex))
+    }
+
+    @Test
+    fun unifiedWheelClock_andFocusPreservation_behaveDeterministically() {
+        // 1. Unified WheelModeClock injects energy, advances phase/time, and decays cleanly to zero
+        val clock = com.example.launcher.WheelModeClock()
+        val sparks = com.example.launcher.WheelSparkEngine()
+        clock.injectMotion(instantEnergy = 2.5f, phaseDelta = 3.2f)
+        clock.triggerSnapPulse(amount = 1.4f, energyBoost = 0.5f)
+        assertTrue(clock.spinEnergy in 0.8f..1.6f)
+        assertEquals(1f, clock.snapPulse, 0.001f)
+        assertEquals(3.2f, clock.scrollPhase, 0.001f)
+
+        repeat(40) { i ->
+            clock.stepFrame(
+                dt = 0.05f,
+                frameNanos = (i + 1) * 50_000_000L,
+                sparkEngine = sparks,
+                theme = com.example.launcher.WheelPickerTheme.GRIMOIRE_OCCULT
+            )
+        }
+        assertEquals(2.0f, clock.shaderTime, 0.01f)
+        assertEquals(0f, clock.spinEnergy, 0.001f)
+        assertEquals(0f, clock.snapPulse, 0.001f)
+        assertEquals(40 * 50_000_000L, clock.particleTick)
+
+        // 2. Shared A-Z index maps letters & numeric/symbol prefixes cleanly
+        val apps = listOf(
+            InstalledAppInfo(packageName = "pkg.1", label = "1Password"),
+            InstalledAppInfo(packageName = "pkg.a1", label = "Alpha"),
+            InstalledAppInfo(packageName = "pkg.a2", label = "Atlas"),
+            InstalledAppInfo(packageName = "pkg.m", label = "Maps"),
+            InstalledAppInfo(packageName = "pkg.z", label = "Zoom")
+        )
+        val sections = com.example.launcher.buildAlphabetIndex(apps)
+        assertEquals(listOf('#' to 0, 'A' to 1, 'M' to 3, 'Z' to 4), sections)
+
+        // 3. Focus preservation keeps exact app across list refreshes & resets cleanly when filtered out
+        assertEquals(3, com.example.launcher.resolvePreservedFocusIndex(apps, "pkg.m", fallbackIndex = 0))
+        val reorderedOrFiltered = listOf(apps[0], apps[3], apps[4])
+        assertEquals(1, com.example.launcher.resolvePreservedFocusIndex(reorderedOrFiltered, "pkg.m", fallbackIndex = 3))
+        val filteredOut = listOf(apps[1], apps[2])
+        assertEquals(0, com.example.launcher.resolvePreservedFocusIndex(filteredOut, "pkg.m", fallbackIndex = 3))
+        assertEquals(0, com.example.launcher.resolvePreservedFocusIndex(emptyList(), "pkg.m", fallbackIndex = 2))
+    }
+
+    @Test
+    fun wheelHapticProfiles_haveFiveDistinctTactilePersonalitiesAndValidWaveforms() {
+        val themes = com.example.launcher.WheelPickerTheme.entries
+        val profiles = themes.map { it.hapticProfile() }
+
+        // Every variation has a unique tactile signature and throttle window
+        assertEquals(5, profiles.map { it.signatureTag }.toSet().size)
+        assertEquals(5, profiles.map { it.detent }.toSet().size)
+        assertEquals(5, profiles.map { it.settle }.toSet().size)
+        assertEquals(5, profiles.map { it.activate }.toSet().size)
+        assertEquals(5, profiles.map { it.modeEnter }.toSet().size)
+        assertEquals(5, profiles.map { it.blocked }.toSet().size)
+
+        // Every pattern across all 5 themes x 5 events has valid timings, amplitudes, and primitives
+        profiles.forEach { profile ->
+            com.example.launcher.WheelHapticEvent.entries.forEach { event ->
+                val pattern = profile.patternFor(event)
+                assertTrue(pattern.primitives.isNotEmpty())
+                assertTrue(pattern.timingsMs.size >= 2)
+                assertEquals(pattern.timingsMs.size, pattern.amplitudes.size)
+                assertTrue(pattern.totalDurationMs in 5L..200L)
+                assertTrue(pattern.amplitudes.all { it in 0..255 })
+                assertTrue(pattern.primitives.all { it.scale in 0.1f..1.0f && it.delayMs >= 0 })
+
+                // Scaling preserves silent pause slots (0) and clamps active pulses to [18, 255]
+                val boosted = pattern.scaledAmplitudes(1.25f)
+                assertEquals(pattern.amplitudes.size, boosted.size)
+                pattern.amplitudes.forEachIndexed { idx, amp ->
+                    if (amp == 0) {
+                        assertEquals(0, boosted[idx])
+                    } else {
+                        assertTrue(boosted[idx] in 18..255)
+                    }
+                }
+            }
+        }
+
+        // Tactile personality invariants match each design's physical material:
+        val holo = com.example.launcher.WheelPickerTheme.HOLO_CYBER.hapticProfile()
+        val grimoire = com.example.launcher.WheelPickerTheme.GRIMOIRE_OCCULT.hapticProfile()
+        val cosmic = com.example.launcher.WheelPickerTheme.COSMIC_VOID.hapticProfile()
+        val biopunk = com.example.launcher.WheelPickerTheme.BIOPUNK_ORGANIC.hapticProfile()
+        val diesel = com.example.launcher.WheelPickerTheme.STEAM_DIESEL.hapticProfile()
+
+        // Cyber Holo micro-tick is razor-short compared to weighty Grimoire stone & Biopunk heartbeat
+        assertTrue(holo.detent.totalDurationMs < grimoire.detent.totalDurationMs)
+        assertTrue(holo.detent.totalDurationMs < biopunk.detent.totalDurationMs)
+        // Steam-Deco brass ratchet hits dramatically harder than weightless Cosmic Void shimmer
+        assertTrue(diesel.detent.amplitudes.max() > cosmic.detent.amplitudes.max() * 2)
+        // Biopunk heartbeat has a distinct lub-dub inter-beat pause (>= 40ms)
+        assertTrue(biopunk.detent.primitives.size == 2 && biopunk.detent.primitives[1].delayMs >= 40)
     }
 }

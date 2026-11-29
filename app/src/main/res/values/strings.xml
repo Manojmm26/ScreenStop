@@ -128,7 +128,14 @@
     <string name="launcher_wheel_locked_app">Locked · %1$s</string>
     <string name="launcher_wheel_options_cd">App options</string>
     <string name="launcher_wheel_empty">No matching apps</string>
-    <string name="launcher_wheel_hint">Swipe ⇄ style · Spin wheel</string>
+    <string name="launcher_wheel_hint">Swipe bar ⇄ to switch mode</string>
+    <string name="launcher_mode_hint_holo">Spin drum · Swipe ⇄ mode</string>
+    <string name="launcher_mode_hint_grimoire">Spin rune dial · Tap center to invoke</string>
+    <string name="launcher_mode_hint_cosmic">Drag 2D starfield · Tap star to lock</string>
+    <string name="launcher_mode_hint_biopunk">Slide over cells to swell · Tap to link</string>
+    <string name="launcher_mode_hint_diesel">Slide brass axle · Crank ratchets</string>
+    <string name="launcher_diesel_prev_cd">Ratchet previous app</string>
+    <string name="launcher_diesel_next_cd">Ratchet next app</string>
     <string name="launcher_wheel_prev_theme_cd">Previous wheel theme</string>
     <string name="launcher_wheel_next_theme_cd">Next wheel theme</string>
     <string name="launcher_wheel_count">%1$d / %2$d</string>
