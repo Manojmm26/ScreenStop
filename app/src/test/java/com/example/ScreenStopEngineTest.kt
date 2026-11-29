@@ -3,6 +3,7 @@ package com.example
 import com.example.data.DistractingCategory
 import com.example.data.GuardSettings
 import com.example.data.InstalledAppInfo
+import com.example.launcher.behaviorProfile
 import com.example.service.GuardSessionTracker
 import com.example.util.AppCategoryClassifier
 import com.example.util.DailyAppUsageLoader
@@ -303,5 +304,159 @@ class ScreenStopEngineTest {
         assertFalse(settings.isDeepWorkActive(afterExpiry))
         assertFalse(settings.isRestrictedByDeepWork(xPkg, DistractingCategory.SOCIAL, afterExpiry))
         assertFalse(settings.hasActiveEnforcement(afterExpiry))
+    }
+
+    @Test
+    fun lockCooldown_preservesSessionOnQuickUnlock_andResetsAfterCooldown() {
+        val tracker = GuardSessionTracker()
+        tracker.advanceGlobal(180_000L)
+        tracker.startOrReplaceSession(xPkg, "X", targetSeconds = 120)
+        tracker.advanceSession(xPkg, 120_000L)
+        tracker.recordTakeoverOverride(
+            forSessionPackage = null,
+            forSessionLabel = null,
+            baseIntervalMinutes = 3,
+            escalatingEnabled = true
+        )
+        tracker.advanceGlobal(45_000L)
+
+        // Lock screen at t = 100_000ms (idempotent repeat call at 102_000ms must not shift start)
+        tracker.markScreenLocked(100_000L)
+        tracker.markScreenLocked(102_000L)
+        assertTrue(tracker.isScreenLocked())
+
+        // Quick unlock after 5 seconds when 60s cool-down is required -> MUST NOT reset!
+        val quickUnlock = tracker.evaluateScreenUnlocked(
+            nowElapsedRealtimeMs = 105_000L,
+            requiredCooldownSeconds = 60
+        )
+        assertNotNull(quickUnlock)
+        assertFalse(quickUnlock!!.didReset)
+        assertEquals(5, quickUnlock.lockedDurationSeconds)
+        assertFalse(tracker.isScreenLocked())
+        assertEquals(45, tracker.getGlobalElapsedSeconds())
+        assertEquals(1, tracker.getConsecutiveOverrides())
+        assertEquals(120, tracker.getSession(xPkg)!!.elapsedSeconds)
+
+        // Lock again at t = 200_000ms and stay locked for full 60s -> MUST reset completely!
+        tracker.markScreenLocked(200_000L)
+        val fullCooldownUnlock = tracker.evaluateScreenUnlocked(
+            nowElapsedRealtimeMs = 260_000L,
+            requiredCooldownSeconds = 60
+        )
+        assertNotNull(fullCooldownUnlock)
+        assertTrue(fullCooldownUnlock!!.didReset)
+        assertEquals(60, fullCooldownUnlock.lockedDurationSeconds)
+        assertEquals(0, tracker.getGlobalElapsedSeconds())
+        assertEquals(0, tracker.getConsecutiveOverrides())
+        assertNull(tracker.getSession(xPkg))
+
+        // Formatting sanity checks
+        assertEquals("15s", com.example.data.GuardDefaults.formatCooldownShort(15))
+        assertEquals("60s", com.example.data.GuardDefaults.formatCooldownShort(60))
+        assertEquals("2m", com.example.data.GuardDefaults.formatCooldownShort(120))
+        assertEquals("2m 15s", com.example.data.GuardDefaults.formatCooldownShort(135))
+    }
+
+    @Test
+    fun challengeWords_useLongCommonDialectRomajiAndEscalatingSentences() {
+        val words = com.example.data.GuardDefaults.CHALLENGE_WORDS
+        val mediumSentences = com.example.data.GuardDefaults.CHALLENGE_SENTENCES_MEDIUM
+        val longSentences = com.example.data.GuardDefaults.CHALLENGE_SENTENCES_LONG
+
+        assertTrue(words.size >= 20)
+        assertEquals(words.size, words.toSet().size)
+        val asciiWordRegex = Regex("^[A-Z]{10,22}$")
+        words.forEach { word ->
+            assertTrue("Expected long pure uppercase ASCII Romaji word: $word", asciiWordRegex.matches(word))
+        }
+        assertTrue("ARIGATOUGOZAIMASU" in words)
+        assertTrue("NANDEYANEN" in words)
+        assertTrue("OTSUKARESAMADESHITA" in words)
+
+        val asciiSentenceRegex = Regex("^[A-Z]+( [A-Z]+)+$")
+        assertTrue(mediumSentences.size >= 8)
+        mediumSentences.forEach { sentence ->
+            assertTrue("Expected clean ASCII Romaji sentence: $sentence", asciiSentenceRegex.matches(sentence))
+            assertTrue(sentence.length >= 28)
+        }
+
+        assertTrue(longSentences.size >= 6)
+        longSentences.forEach { sentence ->
+            assertTrue("Expected clean long ASCII Romaji sentence: $sentence", asciiSentenceRegex.matches(sentence))
+            assertTrue(sentence.length >= 60)
+        }
+
+        val tier1 = com.example.data.GuardDefaults.pickChallengeForTier(1)
+        val tier2 = com.example.data.GuardDefaults.pickChallengeForTier(2)
+        val tier3 = com.example.data.GuardDefaults.pickChallengeForTier(3)
+        assertEquals(1, tier1.size)
+        assertTrue(tier2.size >= 5)
+        assertTrue(tier3.size >= 9)
+        assertTrue(tier3.joinToString(" ").length > tier2.joinToString(" ").length)
+    }
+
+    @Test
+    fun wheelPickerThemes_cycleCleanlyAndHaveDistinctAssetsAndKeys() {
+        val all = com.example.launcher.WheelPickerTheme.entries
+        assertEquals(5, all.size)
+
+        // Every variation has a unique storageKey and displayName
+        assertEquals(all.size, all.map { it.storageKey }.toSet().size)
+        assertEquals(all.size, all.map { it.displayName }.toSet().size)
+
+        // Round-trip fromStorageKey & fallback to HOLO_CYBER
+        all.forEach { theme ->
+            assertEquals(theme, com.example.launcher.WheelPickerTheme.fromStorageKey(theme.storageKey))
+        }
+        assertEquals(
+            com.example.launcher.WheelPickerTheme.HOLO_CYBER,
+            com.example.launcher.WheelPickerTheme.fromStorageKey("unknown_style")
+        )
+        assertEquals(
+            com.example.launcher.WheelPickerTheme.HOLO_CYBER,
+            com.example.launcher.WheelPickerTheme.fromStorageKey(null)
+        )
+
+        // Forward & backward cycling wraps cleanly around all 5 themes
+        var cursor = com.example.launcher.WheelPickerTheme.HOLO_CYBER
+        val visitedForward = mutableListOf<com.example.launcher.WheelPickerTheme>()
+        repeat(all.size) {
+            visitedForward += cursor
+            cursor = cursor.next()
+        }
+        assertEquals(all.toList(), visitedForward)
+        assertEquals(com.example.launcher.WheelPickerTheme.HOLO_CYBER, cursor)
+        assertEquals(
+            com.example.launcher.WheelPickerTheme.STEAM_DIESEL,
+            com.example.launcher.WheelPickerTheme.HOLO_CYBER.previous()
+        )
+
+        // The 4 non-Holo themes each have their own unique drawable asset resource
+        val themedDrawables = all
+            .filter { it != com.example.launcher.WheelPickerTheme.HOLO_CYBER }
+            .map { it.backdropRes }
+        assertEquals(4, themedDrawables.size)
+        assertTrue(themedDrawables.all { it != null && it != 0 })
+        assertEquals(4, themedDrawables.toSet().size)
+
+        // Every variation defines its own distinct physical behavior profile (geometry, inertia, stiffness)
+        val profiles = all.map { it.behaviorProfile() }
+        assertEquals(5, profiles.map { it.motionTag }.toSet().size)
+        assertEquals(5, profiles.map { it.itemHeight }.toSet().size)
+        assertEquals(5, profiles.map { it.velocityScale }.toSet().size)
+        assertEquals(5, profiles.map { it.snapStiffness }.toSet().size)
+        assertTrue(com.example.launcher.WheelPickerTheme.GRIMOIRE_OCCULT.behaviorProfile().scrubberOnLeft)
+        assertFalse(com.example.launcher.WheelPickerTheme.HOLO_CYBER.behaviorProfile().scrubberOnLeft)
+        // Cosmic Void has floatier zero-G momentum than heavy Steam-Deco ratchet
+        assertTrue(
+            com.example.launcher.WheelPickerTheme.COSMIC_VOID.behaviorProfile().velocityScale >
+                com.example.launcher.WheelPickerTheme.STEAM_DIESEL.behaviorProfile().velocityScale
+        )
+        // Biopunk has bouncier elastic settle (lower dampingRatio) than weighty Grimoire stone slabs
+        assertTrue(
+            com.example.launcher.WheelPickerTheme.BIOPUNK_ORGANIC.behaviorProfile().snapDampingRatio <
+                com.example.launcher.WheelPickerTheme.GRIMOIRE_OCCULT.behaviorProfile().snapDampingRatio
+        )
     }
 }

@@ -225,10 +225,14 @@ fun FrictionConfirmDialog(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
+                    val isSentence = action.challengeWords.size > 1
                     Text(
                         text = stringResource(
-                            R.string.friction_challenge_label,
-                            action.challengeWords.size
+                            if (isSentence) {
+                                R.string.friction_challenge_label_sentence
+                            } else {
+                                R.string.friction_challenge_label_word
+                            }
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = ZincSecondary
@@ -262,14 +266,20 @@ fun FrictionConfirmDialog(
                             }
                         }
 
+                        val (phraseFontSize, phraseLineHeight, phraseSpacing) = when {
+                            expectedPhrase.length <= 20 -> Triple(18.sp, 24.sp, 1.5.sp)
+                            expectedPhrase.length <= 44 -> Triple(15.sp, 22.sp, 1.0.sp)
+                            else -> Triple(14.sp, 21.sp, 0.7.sp)
+                        }
+
                         Text(
                             text = highlighted,
                             style = TextStyle(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                lineHeight = 25.sp,
-                                letterSpacing = 1.8.sp
+                                fontSize = phraseFontSize,
+                                lineHeight = phraseLineHeight,
+                                letterSpacing = phraseSpacing
                             ),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("friction_challenge_phrase")
@@ -284,10 +294,17 @@ fun FrictionConfirmDialog(
                             typedInput = updated.replace("\n", "")
                             if (isHolding) isHolding = false
                         },
-                        singleLine = true,
+                        singleLine = !isSentence,
+                        maxLines = if (isSentence) 3 else 1,
                         placeholder = {
                             Text(
-                                text = stringResource(R.string.takeover_input_placeholder),
+                                text = stringResource(
+                                    if (isSentence) {
+                                        R.string.takeover_input_placeholder_sentence
+                                    } else {
+                                        R.string.takeover_input_placeholder
+                                    }
+                                ),
                                 style = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 14.sp,
@@ -298,8 +315,8 @@ fun FrictionConfirmDialog(
                         textStyle = TextStyle(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 16.sp,
-                            letterSpacing = 1.2.sp,
+                            fontSize = if (isSentence) 14.sp else 16.sp,
+                            letterSpacing = if (isSentence) 0.7.sp else 1.2.sp,
                             color = AlabasterInk
                         ),
                         keyboardOptions = KeyboardOptions(

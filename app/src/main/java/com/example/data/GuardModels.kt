@@ -33,6 +33,7 @@ enum class DistractingCategory(
 data class GuardSettings(
     val isGuardEnabled: Boolean = false,
     val intervalMinutes: Int = GuardDefaults.DEFAULT_INTERVAL_MINUTES,
+    val lockCooldownSeconds: Int = GuardDefaults.DEFAULT_LOCK_COOLDOWN_SECONDS,
     val escalatingFrictionEnabled: Boolean = true,
     val exceptionPackages: Set<String> = emptySet(),
     val blockedAppsUntilMillis: Map<String, Long> = emptyMap(),
@@ -43,6 +44,7 @@ data class GuardSettings(
     val launcherRenamedApps: Map<String, String> = emptyMap(),
     val showGuardStatusOnHome: Boolean = true,
     val homeFocusMantra: String = GuardDefaults.DEFAULT_HOME_FOCUS_MANTRA,
+    val wheelPickerThemeKey: String = "holo_cyber",
     val deepWorkUntilMillis: Long = 0L,
     val deepWorkCategories: Set<DistractingCategory> = GuardDefaults.DEFAULT_DEEP_WORK_CATEGORIES,
     val deepWorkStrictAllNonExempt: Boolean = false,
@@ -87,6 +89,8 @@ data class TakeoverSession(
     val consecutiveOverrides: Int = 0,
     val appLabel: String? = null,
     val isPreview: Boolean = false,
+    val requiredCooldownSeconds: Int = GuardDefaults.DEFAULT_LOCK_COOLDOWN_SECONDS,
+    val quickUnlockLockedSeconds: Int? = null,
     val triggeredAtMillis: Long = System.currentTimeMillis()
 ) {
     val expectedPhrase: String
@@ -178,11 +182,16 @@ object GuardDefaults {
     const val DEFAULT_INTERVAL_MINUTES = 3
     const val MIN_INTERVAL_MINUTES = 1
     const val MAX_INTERVAL_MINUTES = 60
+    const val DEFAULT_LOCK_COOLDOWN_SECONDS = 60
+    const val MIN_LOCK_COOLDOWN_SECONDS = 15
+    const val MAX_LOCK_COOLDOWN_SECONDS = 600
+    const val LOCK_COOLDOWN_STEP_SECONDS = 15
     const val MIN_ESCALATED_INTERVAL_SECONDS = 30
     const val DAILY_USAGE_BADGE_THRESHOLD_MINUTES = 5
     const val DEFAULT_HOME_FOCUS_MANTRA = "Protect your attention.\nDo the one thing that matters most today."
 
     val PRESET_INTERVALS = listOf(1, 3, 5, 10, 15)
+    val LOCK_COOLDOWN_PRESETS_SECONDS = listOf(15, 30, 60, 120, 300)
     val SESSION_PROMPT_OPTIONS_MINUTES = listOf(1, 3, 5, 10, 15)
 
     val DETOX_DURATION_PRESETS = listOf(
@@ -221,23 +230,58 @@ object GuardDefaults {
         "Break the loop right now. Press the power button."
     )
 
+    // Level 1: Long, everyday spoken Japanese & common dialect words (pure ASCII Romaji)
     val CHALLENGE_WORDS = listOf(
-        "DISCIPLINE",
-        "CONSCIOUS",
-        "DELIBERATE",
-        "INTENTION",
-        "STEADFAST",
-        "OVERRIDE",
-        "PRESENCE",
-        "AWARENESS",
-        "UNPLUGGED",
-        "MINDFUL",
-        "RESTRAINT",
-        "WILLPOWER",
-        "AUTONOMY",
-        "DISENGAGE",
-        "FOCUSED",
-        "OFFLINE"
+        "ARIGATOUGOZAIMASU",
+        "OTSUKARESAMADESHITA",
+        "SUMIMASENDESHITA",
+        "GOCHISOUSAMADESHITA",
+        "WAKARIMASHITA",
+        "SHIKATAGANAI",
+        "MOUSHIWAKENAI",
+        "ITADAKIMASU",
+        "ONEGAISHIMASU",
+        "DAIJOUBUDESU",
+        "MENDOKUSAI",
+        "NATSUKASHII",
+        "SUBARASHII",
+        "NANDEYANEN",
+        "HONMANIARIGATOU",
+        "HONMANIAKAN",
+        "MECCHASHINDOI",
+        "OMOROSUGIRU",
+        "DOUNIKANARU",
+        "MOTTAINAINA",
+        "CHOTTOMATTE",
+        "SOROSOROYAMEYOU",
+        "GANBARIMASHOU",
+        "YOKATTADESUNE"
+    )
+
+    // Level 2: Natural conversational & dialect Romaji sentences for 1st escalation / friction gates
+    val CHALLENGE_SENTENCES_MEDIUM = listOf(
+        "MOU SOROSORO SUMAHO WO OKIMASHOU",
+        "JIKAN GA MOTTAINAI KARA MOU YAMETOKU",
+        "HONMA NI MOU GAMEN WO TOJIYOUNA",
+        "CHOTTO DAKE NO TSUMORI GA NAGAKUNATTA",
+        "SUKOSHI YASUNDE KARA MATA GANBAROU",
+        "KYOU NO JIKAN WA NIDOTO MODORANAI",
+        "SONNA NI MITETEMO NANIMO KAWARANAI",
+        "NANI WO SHITEIRU NO KA KANGAETEMITE",
+        "MECCHA JIKAN SUGITERU KARA MOU YAMEYO",
+        "MOU II KAGEN NI DENWA WO OITOKOU"
+    )
+
+    // Level 3+: Longer multi-clause Romaji sentences for repeated overrides
+    val CHALLENGE_SENTENCES_LONG = listOf(
+        "CHOTTO MIRU DAKE NO TSUMORI DATTA NONI MATA JIKAN WO TSUKATTESHIMATTA",
+        "KONO MAMA GAMEN WO MITEITEMO NANIMO SUSUMANAI KARA IMA SUGU TOJIYOU",
+        "HONMA NI IMA KORE WO MIRU HITSUYOU ARU NO KA JIBUN NI KIITEMIYOU",
+        "ATO SUKOSHI DAKE TO OMOUNAGARA NANJUPPUN MO SUGITESHIMAU NO WA YAMETAI",
+        "IMA NO JIBUN NI TOTTE HONTOU NI TAISETSU NA KOTO WO OMOIDASHITE UGOKOU",
+        "SUMAHO WO OITE SHINKOKYUU SHITE KARA HONTOU NI YARITAI KOTO WO HAJIMEYOU",
+        "NANDE KOKO NI KITA NO KA WAKARANAI NARA IMA SUGU GAMEN WO KESHITE MODOROU",
+        "MAINICHI NO CHIISANA SENTAKU GA ASHITA NO JIBUN WO TSUKUTTEIKU KARA KI WO TSUKEYOU"
     )
 
     fun challengeWordCountForOverrides(
@@ -289,6 +333,31 @@ object GuardDefaults {
         return chosen
     }
 
+    /**
+     * Picks an escalating Japanese Romaji challenge:
+     * - Tier 1 (base): a single long everyday/dialect Romaji word
+     * - Tier 2 (1st override / friction gate): a natural medium Romaji sentence
+     * - Tier 3+ (2nd+ overrides): a longer multi-clause Romaji sentence
+     */
+    fun pickChallengeForTier(tier: Int, previousWords: List<String> = emptyList()): List<String> {
+        val previousPhrase = previousWords.joinToString(" ")
+        return when {
+            tier <= 1 -> pickRandomChallengeWords(1, previousWords)
+            tier == 2 -> {
+                val candidates = CHALLENGE_SENTENCES_MEDIUM
+                    .filterNot { it == previousPhrase }
+                    .ifEmpty { CHALLENGE_SENTENCES_MEDIUM }
+                candidates[Random.nextInt(candidates.size)].split(" ")
+            }
+            else -> {
+                val candidates = CHALLENGE_SENTENCES_LONG
+                    .filterNot { it == previousPhrase }
+                    .ifEmpty { CHALLENGE_SENTENCES_LONG }
+                candidates[Random.nextInt(candidates.size)].split(" ")
+            }
+        }
+    }
+
     fun formatDuration(totalSeconds: Int): String {
         val clamped = totalSeconds.coerceAtLeast(0)
         val minutes = clamped / 60
@@ -307,6 +376,15 @@ object GuardDefaults {
             hours > 0L -> "${hours}h ${minutes}m"
             minutes > 0L -> "${minutes}m ${seconds}s"
             else -> "${seconds}s"
+        }
+    }
+
+    fun formatCooldownShort(seconds: Int): String {
+        val clamped = seconds.coerceAtLeast(1)
+        return when {
+            clamped <= 90 -> "${clamped}s"
+            clamped % 60 == 0 -> "${clamped / 60}m"
+            else -> "${clamped / 60}m ${clamped % 60}s"
         }
     }
 }

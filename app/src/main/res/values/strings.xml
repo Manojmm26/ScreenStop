@@ -22,17 +22,22 @@
     <string name="guard_toggle_on">Active</string>
     <string name="guard_toggle_off">Off</string>
     <string name="guard_master_label">Usage Guard</string>
-    <string name="guard_master_hint_on">Monitors continuous screen time. Locking your phone resets the timer.</string>
+    <string name="guard_master_hint_on">Monitors continuous screen time. Leaving screen locked for %1$s resets the timer.</string>
     <string name="guard_master_hint_off">Turn on for global screen-time reminders. Detox locks and app prompts still run automatically.</string>
     <string name="guard_interval_title">Reminder Interval</string>
     <string name="guard_interval_subtitle">Base time before full-screen takeover triggers</string>
     <string name="guard_interval_minutes_short">%1$dm</string>
     <string name="guard_interval_minutes_long">%1$d min</string>
-    <string name="guard_reset_hint">Locking your phone resets the timer &amp; escalation level</string>
+    <string name="guard_reset_hint">Leave screen locked for %1$s to reset the timer &amp; escalation level</string>
+    <string name="guard_cooldown_title">Lock Cool-Down</string>
+    <string name="guard_cooldown_subtitle">Minimum time locked before timer &amp; takeover reset</string>
+    <string name="guard_cooldown_decrease_cd">Decrease lock cool-down</string>
+    <string name="guard_cooldown_increase_cd">Increase lock cool-down</string>
     <string name="guard_escalation_title">Escalating Friction</string>
-    <string name="guard_escalation_desc">Each consecutive override without locking adds extra challenge words and shortens the next interval.</string>
-    <string name="guard_escalation_badge_base">LEVEL 1 · 1 WORD</string>
-    <string name="guard_escalation_badge_active">LEVEL %1$d · %2$d WORDS</string>
+    <string name="guard_escalation_desc">Each override without locking escalates from long Japanese words to full Romaji sentences and shortens the next interval.</string>
+    <string name="guard_escalation_badge_base">LEVEL 1 · LONG WORD</string>
+    <string name="guard_escalation_badge_sentence_short">LEVEL %1$d · SHORT SENTENCE</string>
+    <string name="guard_escalation_badge_sentence_long">LEVEL %1$d · LONG SENTENCE</string>
     <string name="guard_test_takeover">Test Takeover Screen</string>
     <string name="guard_test_takeover_desc">Preview the full-screen reminder &amp; challenge word flow right now.</string>
     <string name="guard_test_prompt">Test \"How Long?\" Prompt</string>
@@ -116,10 +121,16 @@
     <string name="launcher_quick_detox_2h">Detox Lock · 2 Hours</string>
     <string name="launcher_quick_rename">Rename Label</string>
     <string name="launcher_wheel_open_app">Open %1$s</string>
+    <string name="launcher_wheel_invoke_app">Invoke %1$s</string>
+    <string name="launcher_wheel_warp_app">Warp · %1$s</string>
+    <string name="launcher_wheel_link_app">Link · %1$s</string>
+    <string name="launcher_wheel_engage_app">Engage %1$s</string>
     <string name="launcher_wheel_locked_app">Locked · %1$s</string>
     <string name="launcher_wheel_options_cd">App options</string>
     <string name="launcher_wheel_empty">No matching apps</string>
-    <string name="launcher_wheel_hint">Spin wheel · Tap center to open</string>
+    <string name="launcher_wheel_hint">Swipe ⇄ style · Spin wheel</string>
+    <string name="launcher_wheel_prev_theme_cd">Previous wheel theme</string>
+    <string name="launcher_wheel_next_theme_cd">Next wheel theme</string>
     <string name="launcher_wheel_count">%1$d / %2$d</string>
     <string name="launcher_usage_minutes">%1$d min</string>
 
@@ -145,10 +156,13 @@
     <string name="takeover_badge">TIME LIMIT REACHED</string>
     <string name="takeover_preview_badge">TAKEOVER PREVIEW</string>
     <string name="takeover_escalated_badge">OVERRIDE #%1$d · ESCALATED</string>
-    <string name="takeover_lock_tip">Put the phone down — locking the screen resets the timer and escalation immediately.</string>
-    <string name="takeover_challenge_label_single">TYPE THIS WORD TO CONTINUE</string>
-    <string name="takeover_challenge_label_multi">TYPE ALL %1$d WORDS TO CONTINUE</string>
-    <string name="takeover_input_placeholder">Type challenge phrase</string>
+    <string name="takeover_lock_tip">Put the phone down — leaving the screen locked for %1$s resets the timer and escalation.</string>
+    <string name="takeover_quick_unlock_warning">Locked for only %1$ds — leave screen locked for %2$s to reset.</string>
+    <string name="takeover_quick_unlock_instant">Unlocked immediately — leave screen locked for %1$s to reset.</string>
+    <string name="takeover_challenge_label_single">TYPE THIS WORD TO CONTINUE (ROMAJI)</string>
+    <string name="takeover_challenge_label_sentence">TYPE THIS SENTENCE TO CONTINUE (ROMAJI)</string>
+    <string name="takeover_input_placeholder">Type Romaji word</string>
+    <string name="takeover_input_placeholder_sentence">Type Romaji sentence</string>
     <string name="takeover_confirm_button">Confirm &amp; Dismiss</string>
     <string name="takeover_mismatch_error">Text does not match. Type it deliberately or lock your phone.</string>
 
@@ -174,17 +188,19 @@
     <string name="notif_text_paused_exception">Paused in exception app · Elapsed %1$s</string>
     <string name="notif_text_paused_in_app">Paused in ScreenStop · Elapsed %1$s</string>
     <string name="notif_text_screen_off">Screen locked · Timer reset to 00:00</string>
+    <string name="notif_text_screen_off_cooldown">Screen locked · Stay locked %1$s to reset</string>
     <string name="notif_text_takeover">Takeover active · Type challenge or lock screen</string>
     <string name="notif_text_detox">Detox lock active · Returning home</string>
     <string name="notif_text_prompt">Waiting for session duration choice</string>
 
     <!-- Anti-Bypass Friction Gate -->
     <string name="friction_disarm_title">Disarm Usage Guard?</string>
-    <string name="friction_disarm_subtitle">Turning off protection should be deliberate. Type the words below, then hold for 5 seconds.</string>
+    <string name="friction_disarm_subtitle">Turning off protection should be deliberate. Type the Romaji sentence below, then hold for 5 seconds.</string>
     <string name="friction_detox_title">Unlock %1$s early?</string>
-    <string name="friction_detox_subtitle">You locked this app on purpose. Type the words below, then hold for 5 seconds to break the lock.</string>
-    <string name="friction_challenge_label">STEP 1 · TYPE ALL %1$d WORDS</string>
-    <string name="friction_hold_locked">TYPE WORDS FIRST</string>
+    <string name="friction_detox_subtitle">You locked this app on purpose. Type the Romaji sentence below, then hold for 5 seconds to break the lock.</string>
+    <string name="friction_challenge_label_word">STEP 1 · TYPE THIS WORD (ROMAJI)</string>
+    <string name="friction_challenge_label_sentence">STEP 1 · TYPE THIS SENTENCE (ROMAJI)</string>
+    <string name="friction_hold_locked">TYPE PHRASE FIRST</string>
     <string name="friction_hold_disarm">STEP 2 · HOLD 5s TO DISARM</string>
     <string name="friction_hold_unlock">STEP 2 · HOLD 5s TO UNLOCK</string>
     <string name="friction_hold_end_deep_work">STEP 2 · HOLD 5s TO END</string>
@@ -236,4 +252,6 @@
     <string name="launcher_focus_char_count">%1$d / 240</string>
     <string name="launcher_page_home_cd">Home apps page</string>
     <string name="launcher_page_focus_cd">Important reminder page</string>
+    <string name="deep_work_engaged_toast">DEEP WORK FIELD ENGAGED · SILENCED</string>
+    <string name="deep_work_clock_telemetry">STASIS // UNTIL %1$s</string>
 </resources>

@@ -71,6 +71,18 @@ class ScreenGuardService : Service() {
     @Volatile
     private var activeOverlayLabel: String? = null
 
+    private data class SuspendedTakeover(
+        val sessionPackage: String?,
+        val appLabel: String?,
+        val recordedAtElapsedMs: Long
+    )
+
+    @Volatile
+    private var suspendedTakeover: SuspendedTakeover? = null
+
+    @Volatile
+    private var recentAbandonedTakeover: SuspendedTakeover? = null
+
     @Volatile
     private var lastNotificationUpdateElapsedMs: Long = 0L
 
@@ -81,16 +93,10 @@ class ScreenGuardService : Service() {
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> handleScreenOffReset()
+                Intent.ACTION_SCREEN_OFF -> handleScreenLocked()
                 Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON -> {
-                    if (foregroundDetector.isScreenUnlockedAndInteractive() && !isOverlayActive) {
-                        sessionTracker.resetTickClock()
-                        currentStatus = if (latestSettings.isGuardEnabled) {
-                            GuardStatus.MONITORING
-                        } else {
-                            GuardStatus.DISARMED
-                        }
-                        publishRuntimeState(foregroundPkg = null, displayedSession = null)
+                    if (foregroundDetector.isScreenUnlockedAndInteractive()) {
+                        handleScreenUnlocked()
                     }
                 }
             }
@@ -165,6 +171,8 @@ class ScreenGuardService : Service() {
         settingsJob?.cancel()
         monitorJob?.cancel()
         isPreviewMode = false
+        suspendedTakeover = null
+        recentAbandonedTakeover = null
         clearActiveOverlayState(dismissCoordinator = true)
         sessionTracker.resetOnScreenOff()
         if (receiverRegistered) {
@@ -225,8 +233,26 @@ class ScreenGuardService : Service() {
         receiverRegistered = true
     }
 
-    private fun handleScreenOffReset() {
-        sessionTracker.resetOnScreenOff()
+    private fun handleScreenLocked() {
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        if (!isPreviewMode) {
+            if (isOverlayActive && currentStatus == GuardStatus.TAKEOVER_ACTIVE) {
+                suspendedTakeover = SuspendedTakeover(
+                    sessionPackage = activeOverlayPackage,
+                    appLabel = activeOverlayLabel,
+                    recordedAtElapsedMs = nowElapsedMs
+                )
+                recentAbandonedTakeover = null
+            } else if (suspendedTakeover == null) {
+                val recent = recentAbandonedTakeover
+                if (recent != null && nowElapsedMs - recent.recordedAtElapsedMs <= ABANDONED_LOCK_GRACE_MS) {
+                    suspendedTakeover = recent
+                    recentAbandonedTakeover = null
+                }
+            }
+        }
+
+        sessionTracker.markScreenLocked(nowElapsedMs)
         clearActiveOverlayState(dismissCoordinator = true)
         foregroundDetector.clearCachedPackage()
 
@@ -240,16 +266,82 @@ class ScreenGuardService : Service() {
         GuardRuntimeState.update {
             it.copy(
                 status = GuardStatus.SCREEN_OFF,
-                elapsedSeconds = 0,
-                targetSeconds = latestSettings.intervalMinutes * 60,
-                consecutiveOverrides = 0,
                 currentForegroundPackage = null,
-                activeSessionPackage = null,
-                activeSessionLabel = null,
                 activeTakeover = null
             )
         }
         updateNotification(force = true)
+    }
+
+    private fun handleScreenUnlocked() {
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val evaluation = sessionTracker.evaluateScreenUnlocked(
+            nowElapsedRealtimeMs = nowElapsedMs,
+            requiredCooldownSeconds = latestSettings.lockCooldownSeconds
+        )
+
+        if (evaluation == null) {
+            if (currentStatus == GuardStatus.SCREEN_OFF && !isOverlayActive) {
+                sessionTracker.resetTickClock()
+                currentStatus = if (latestSettings.isGuardEnabled) {
+                    GuardStatus.MONITORING
+                } else {
+                    GuardStatus.DISARMED
+                }
+                publishRuntimeState(foregroundPkg = null, displayedSession = null)
+                updateNotification(force = true)
+            }
+            return
+        }
+
+        if (evaluation.didReset) {
+            suspendedTakeover = null
+            recentAbandonedTakeover = null
+            currentStatus = if (latestSettings.isGuardEnabled) {
+                GuardStatus.MONITORING
+            } else {
+                GuardStatus.DISARMED
+            }
+            GuardRuntimeState.update {
+                it.copy(
+                    status = currentStatus,
+                    elapsedSeconds = 0,
+                    targetSeconds = latestSettings.intervalMinutes * 60,
+                    consecutiveOverrides = 0,
+                    currentForegroundPackage = null,
+                    activeSessionPackage = null,
+                    activeSessionLabel = null,
+                    activeTakeover = null
+                )
+            }
+            updateNotification(force = true)
+            return
+        }
+
+        // Unlocked BEFORE the required lock cool-down elapsed: keep progress and snap Takeover back!
+        val pending = suspendedTakeover
+        suspendedTakeover = null
+        recentAbandonedTakeover = null
+
+        if (pending != null && !isOverlayActive) {
+            triggerTakeover(
+                isPreview = false,
+                sessionPackage = pending.sessionPackage,
+                appLabel = pending.appLabel,
+                quickUnlockLockedSeconds = evaluation.lockedDurationSeconds
+            )
+            return
+        }
+
+        if (!isOverlayActive) {
+            currentStatus = if (latestSettings.isGuardEnabled) {
+                GuardStatus.MONITORING
+            } else {
+                GuardStatus.DISARMED
+            }
+            publishRuntimeState(foregroundPkg = null, displayedSession = null)
+            updateNotification(force = true)
+        }
     }
 
     private fun ensureMonitoringLoop() {
@@ -290,14 +382,18 @@ class ScreenGuardService : Service() {
         }
 
         if (!foregroundDetector.isScreenUnlockedAndInteractive()) {
-            if (sessionTracker.getGlobalElapsedSeconds() != 0 ||
-                sessionTracker.getConsecutiveOverrides() != 0 ||
+            if (!sessionTracker.isScreenLocked() ||
                 isOverlayActive ||
                 currentStatus != GuardStatus.SCREEN_OFF
             ) {
-                withContext(Dispatchers.Main) { handleScreenOffReset() }
+                withContext(Dispatchers.Main) { handleScreenLocked() }
             }
             return
+        }
+
+        if (sessionTracker.isScreenLocked() || currentStatus == GuardStatus.SCREEN_OFF) {
+            withContext(Dispatchers.Main) { handleScreenUnlocked() }
+            if (isOverlayActive) return
         }
 
         // Watchdog: if an overlay was requested or active, wait while it's genuinely visible;
@@ -559,7 +655,8 @@ class ScreenGuardService : Service() {
     private fun triggerTakeover(
         isPreview: Boolean,
         sessionPackage: String?,
-        appLabel: String?
+        appLabel: String?,
+        quickUnlockLockedSeconds: Int? = null
     ) {
         if (!PermissionChecker.hasOverlayPermission(applicationContext)) {
             isPreviewMode = false
@@ -578,7 +675,9 @@ class ScreenGuardService : Service() {
             consecutiveOverrides = overrides,
             escalatingEnabled = latestSettings.escalatingFrictionEnabled,
             appLabel = appLabel,
-            isPreview = isPreview
+            isPreview = isPreview,
+            requiredCooldownSeconds = latestSettings.lockCooldownSeconds,
+            quickUnlockLockedSeconds = quickUnlockLockedSeconds
         )
 
         markOverlayLaunching(sessionPackage, appLabel, GuardStatus.TAKEOVER_ACTIVE)
@@ -607,6 +706,8 @@ class ScreenGuardService : Service() {
             content = OverlayContent.Takeover(session),
             launchHomeOnReturn = false,
             onTakeoverConfirmed = {
+                suspendedTakeover = null
+                recentAbandonedTakeover = null
                 clearActiveOverlayState(dismissCoordinator = false)
                 isPreviewMode = false
                 sessionTracker.resetTickClock()
@@ -642,8 +743,19 @@ class ScreenGuardService : Service() {
                 }
             },
             onAbandonedToBackground = {
-                // User pressed Home without typing the challenge word.
-                // Keep elapsed time intact so reopening a non-exempt app immediately re-enforces.
+                // User pressed Home or locked the screen without typing the challenge word.
+                // Preserve elapsed time and capture takeover if screen locked right before ACTION_SCREEN_OFF.
+                if (!isPreview) {
+                    recentAbandonedTakeover = SuspendedTakeover(
+                        sessionPackage = sessionPackage,
+                        appLabel = appLabel,
+                        recordedAtElapsedMs = SystemClock.elapsedRealtime()
+                    )
+                }
+                if (!foregroundDetector.isScreenUnlockedAndInteractive()) {
+                    handleScreenLocked()
+                    return@ActiveOverlayRequest
+                }
                 clearActiveOverlayState(dismissCoordinator = false)
                 isPreviewMode = false
                 sessionTracker.resetTickClock()
@@ -731,6 +843,8 @@ class ScreenGuardService : Service() {
         monitorJob?.cancel()
         monitorJob = null
         isPreviewMode = false
+        suspendedTakeover = null
+        recentAbandonedTakeover = null
         clearActiveOverlayState(dismissCoordinator = true)
         sessionTracker.resetOnScreenOff()
         foregroundDetector.clearCachedPackage()
@@ -811,7 +925,16 @@ class ScreenGuardService : Service() {
         val bodyText = when {
             currentStatus == GuardStatus.SCREEN_OFF && deepWorkActive ->
                 getString(R.string.notif_text_deep_work, deepWorkRemaining)
-            currentStatus == GuardStatus.SCREEN_OFF -> getString(R.string.notif_text_screen_off)
+            currentStatus == GuardStatus.SCREEN_OFF -> {
+                if (suspendedTakeover != null || elapsedSeconds > 0 || sessionTracker.getConsecutiveOverrides() > 0) {
+                    getString(
+                        R.string.notif_text_screen_off_cooldown,
+                        GuardDefaults.formatCooldownShort(settings.lockCooldownSeconds)
+                    )
+                } else {
+                    getString(R.string.notif_text_screen_off)
+                }
+            }
             currentStatus == GuardStatus.TAKEOVER_ACTIVE -> getString(R.string.notif_text_takeover)
             currentStatus == GuardStatus.DETOX_BLOCKED && deepWorkActive ->
                 getString(R.string.notif_text_deep_work_blocked, deepWorkRemaining)
@@ -857,6 +980,7 @@ class ScreenGuardService : Service() {
         private const val NOTIFICATION_ID = 4107
         private const val POLL_INTERVAL_MS = 500L
         private const val OVERLAY_LAUNCH_WATCHDOG_MS = 2_500L
+        private const val ABANDONED_LOCK_GRACE_MS = 5_000L
 
         const val ACTION_START = "com.example.action.START_GUARD"
         const val ACTION_STOP = "com.example.action.STOP_GUARD"

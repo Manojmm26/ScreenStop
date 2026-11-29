@@ -212,6 +212,10 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.setIntervalMinutes(minutes) }
     }
 
+    fun setLockCooldownSeconds(seconds: Int) {
+        viewModelScope.launch { repository.setLockCooldownSeconds(seconds) }
+    }
+
     fun setEscalatingFrictionEnabled(enabled: Boolean) {
         viewModelScope.launch { repository.setEscalatingFrictionEnabled(enabled) }
     }
@@ -226,7 +230,8 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
                 messages = state.settings.reminderMessages,
                 consecutiveOverrides = state.runtime.consecutiveOverrides,
                 escalatingEnabled = state.settings.escalatingFrictionEnabled,
-                isPreview = true
+                isPreview = true,
+                requiredCooldownSeconds = state.settings.lockCooldownSeconds
             )
             previewOverlayFlow.value = OverlayContent.Takeover(session)
         }
@@ -331,6 +336,10 @@ class GuardViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHomeFocusMantra(text: String) {
         viewModelScope.launch { repository.setHomeFocusMantra(text) }
+    }
+
+    fun setWheelPickerThemeKey(themeKey: String) {
+        viewModelScope.launch { repository.setWheelPickerThemeKey(themeKey) }
     }
 
     fun openDefaultHomeSettings() {

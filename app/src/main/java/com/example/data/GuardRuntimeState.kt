@@ -20,14 +20,16 @@ object GuardRuntimeState {
         consecutiveOverrides: Int = 0,
         escalatingEnabled: Boolean = true,
         appLabel: String? = null,
-        isPreview: Boolean = false
+        isPreview: Boolean = false,
+        requiredCooldownSeconds: Int = GuardDefaults.DEFAULT_LOCK_COOLDOWN_SECONDS,
+        quickUnlockLockedSeconds: Int? = null
     ): TakeoverSession {
         val message = GuardDefaults.pickRandomMessage(messages, lastMessage)
-        val wordCount = GuardDefaults.challengeWordCountForOverrides(
+        val tier = GuardDefaults.challengeWordCountForOverrides(
             consecutiveOverrides = consecutiveOverrides,
             escalatingEnabled = escalatingEnabled
         )
-        val words = GuardDefaults.pickRandomChallengeWords(wordCount, lastChallengeWords)
+        val words = GuardDefaults.pickChallengeForTier(tier, lastChallengeWords)
         lastMessage = message
         lastChallengeWords = words
         return TakeoverSession(
@@ -36,7 +38,9 @@ object GuardRuntimeState {
             escalationLevel = if (escalatingEnabled) (consecutiveOverrides + 1).coerceAtMost(4) else 1,
             consecutiveOverrides = consecutiveOverrides,
             appLabel = appLabel,
-            isPreview = isPreview
+            isPreview = isPreview,
+            requiredCooldownSeconds = requiredCooldownSeconds,
+            quickUnlockLockedSeconds = quickUnlockLockedSeconds
         )
     }
 

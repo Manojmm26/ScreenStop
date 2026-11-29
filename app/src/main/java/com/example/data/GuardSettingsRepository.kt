@@ -28,6 +28,7 @@ class GuardSettingsRepository(private val context: Context) {
     private object Keys {
         val IS_GUARD_ENABLED = booleanPreferencesKey("is_guard_enabled")
         val INTERVAL_MINUTES = intPreferencesKey("interval_minutes")
+        val LOCK_COOLDOWN_SECONDS = intPreferencesKey("lock_cooldown_seconds")
         val ESCALATING_FRICTION = booleanPreferencesKey("escalating_friction_enabled")
         val EXCEPTION_PACKAGES = stringSetPreferencesKey("exception_packages")
         val PROMPTED_PACKAGES = stringSetPreferencesKey("prompted_packages")
@@ -38,6 +39,7 @@ class GuardSettingsRepository(private val context: Context) {
         val LAUNCHER_RENAMED_JSON = stringPreferencesKey("launcher_renamed_json")
         val SHOW_GUARD_ON_HOME = booleanPreferencesKey("show_guard_status_on_home")
         val HOME_FOCUS_MANTRA = stringPreferencesKey("home_focus_mantra")
+        val WHEEL_PICKER_THEME = stringPreferencesKey("wheel_picker_theme")
         val DEEP_WORK_UNTIL_MILLIS = longPreferencesKey("deep_work_until_millis")
         val DEEP_WORK_CATEGORIES = stringSetPreferencesKey("deep_work_categories")
         val DEEP_WORK_STRICT_ALL = booleanPreferencesKey("deep_work_strict_all_non_exempt")
@@ -56,6 +58,12 @@ class GuardSettingsRepository(private val context: Context) {
             val enabled = prefs[Keys.IS_GUARD_ENABLED] ?: false
             val interval = (prefs[Keys.INTERVAL_MINUTES] ?: GuardDefaults.DEFAULT_INTERVAL_MINUTES)
                 .coerceIn(GuardDefaults.MIN_INTERVAL_MINUTES, GuardDefaults.MAX_INTERVAL_MINUTES)
+            val lockCooldownSeconds = (prefs[Keys.LOCK_COOLDOWN_SECONDS]
+                ?: GuardDefaults.DEFAULT_LOCK_COOLDOWN_SECONDS)
+                .coerceIn(
+                    GuardDefaults.MIN_LOCK_COOLDOWN_SECONDS,
+                    GuardDefaults.MAX_LOCK_COOLDOWN_SECONDS
+                )
             val escalating = prefs[Keys.ESCALATING_FRICTION] ?: true
             val exceptions = prefs[Keys.EXCEPTION_PACKAGES] ?: emptySet()
             val prompted = prefs[Keys.PROMPTED_PACKAGES] ?: emptySet()
@@ -69,6 +77,7 @@ class GuardSettingsRepository(private val context: Context) {
             val homeFocusMantra = prefs[Keys.HOME_FOCUS_MANTRA]
                 ?.takeIf { it.isNotBlank() }
                 ?: GuardDefaults.DEFAULT_HOME_FOCUS_MANTRA
+            val wheelPickerThemeKey = prefs[Keys.WHEEL_PICKER_THEME] ?: "holo_cyber"
             val deepWorkUntil = prefs[Keys.DEEP_WORK_UNTIL_MILLIS] ?: 0L
             val rawCategories = prefs[Keys.DEEP_WORK_CATEGORIES]
             val deepWorkCategories = if (rawCategories == null) {
@@ -82,6 +91,7 @@ class GuardSettingsRepository(private val context: Context) {
             GuardSettings(
                 isGuardEnabled = enabled,
                 intervalMinutes = interval,
+                lockCooldownSeconds = lockCooldownSeconds,
                 escalatingFrictionEnabled = escalating,
                 exceptionPackages = exceptions,
                 blockedAppsUntilMillis = blockedMap,
@@ -92,6 +102,7 @@ class GuardSettingsRepository(private val context: Context) {
                 launcherRenamedApps = renamed,
                 showGuardStatusOnHome = showGuardOnHome,
                 homeFocusMantra = homeFocusMantra,
+                wheelPickerThemeKey = wheelPickerThemeKey,
                 deepWorkUntilMillis = deepWorkUntil,
                 deepWorkCategories = deepWorkCategories,
                 deepWorkStrictAllNonExempt = deepWorkStrictAll,
@@ -114,6 +125,16 @@ class GuardSettingsRepository(private val context: Context) {
         )
         context.guardDataStore.edit { prefs ->
             prefs[Keys.INTERVAL_MINUTES] = clamped
+        }
+    }
+
+    suspend fun setLockCooldownSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(
+            GuardDefaults.MIN_LOCK_COOLDOWN_SECONDS,
+            GuardDefaults.MAX_LOCK_COOLDOWN_SECONDS
+        )
+        context.guardDataStore.edit { prefs ->
+            prefs[Keys.LOCK_COOLDOWN_SECONDS] = clamped
         }
     }
 
@@ -246,6 +267,12 @@ class GuardSettingsRepository(private val context: Context) {
             } else {
                 prefs[Keys.HOME_FOCUS_MANTRA] = cleaned
             }
+        }
+    }
+
+    suspend fun setWheelPickerThemeKey(themeKey: String) {
+        context.guardDataStore.edit { prefs ->
+            prefs[Keys.WHEEL_PICKER_THEME] = themeKey
         }
     }
 

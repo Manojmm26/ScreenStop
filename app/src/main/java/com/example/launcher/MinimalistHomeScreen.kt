@@ -62,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -155,12 +157,19 @@ fun MinimalistHomeScreen(
         }
     }
 
+    val isDeepWorkActiveNow = uiState.settings.isDeepWorkActive(nowMillis)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianCanvas),
         contentAlignment = Alignment.TopCenter
     ) {
+        DeepWorkHomeShaderBackdrop(
+            isDeepWorkActive = !showAllAppsDrawer && isDeepWorkActiveNow,
+            modifier = Modifier.fillMaxSize()
+        )
+
         AnimatedContent(
             targetState = showAllAppsDrawer,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -225,7 +234,10 @@ fun MinimalistHomeScreen(
                         drawerSearch = ""
                     },
                     onTapApp = ::handleTapApp,
-                    onLongPressApp = { selectedAppForMenu = it }
+                    onLongPressApp = { selectedAppForMenu = it },
+                    onSelectWheelTheme = { theme ->
+                        viewModel.setWheelPickerThemeKey(theme.storageKey)
+                    }
                 )
             }
         }
@@ -261,7 +273,7 @@ fun MinimalistHomeScreen(
                 onRequestEndEarly = {
                     showDeepWorkDialog = false
                     pendingEndDeepWork = PendingFrictionAction.EndDeepWorkEarly(
-                        challengeWords = GuardDefaults.pickRandomChallengeWords(2, emptyList())
+                        challengeWords = GuardDefaults.pickChallengeForTier(2)
                     )
                 },
                 onOpenDndSettings = { viewModel.openDndPolicyAccessSettings() },
@@ -380,6 +392,7 @@ private fun MinimalistHomePane(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         // Top Clock + Minimal Guard Pill
+        val isDeepWorkActive = uiState.settings.isDeepWorkActive(nowMillis)
         Column {
             Spacer(modifier = Modifier.height(12.dp))
             Text(
@@ -389,17 +402,49 @@ private fun MinimalistHomePane(
                     fontWeight = FontWeight.Bold,
                     fontSize = 60.sp,
                     letterSpacing = (-2.5).sp,
-                    fontFeatureSettings = "tnum"
+                    fontFeatureSettings = "tnum",
+                    shadow = if (isDeepWorkActive) {
+                        Shadow(
+                            color = DeepWorkSciFiPalette.EmeraldCore.copy(alpha = 0.65f),
+                            offset = Offset.Zero,
+                            blurRadius = 26f
+                        )
+                    } else {
+                        null
+                    }
                 ),
-                color = AlabasterInk,
+                color = if (isDeepWorkActive) DeepWorkSciFiPalette.PlasmaWhite else AlabasterInk,
                 modifier = Modifier.testTag("launcher_clock_text")
             )
-            Text(
-                text = dateText,
-                style = MaterialTheme.typography.labelMedium,
-                color = ZincSecondary,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 2.dp)
-            )
+            ) {
+                Text(
+                    text = dateText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isDeepWorkActive) {
+                        DeepWorkSciFiPalette.CyanEdge.copy(alpha = 0.85f)
+                    } else {
+                        ZincSecondary
+                    }
+                )
+                if (isDeepWorkActive) {
+                    val endClock = timeFormat.format(Date(uiState.settings.deepWorkUntilMillis))
+                    Text(
+                        text = stringResource(R.string.deep_work_clock_telemetry, endClock),
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = DeepWorkSciFiPalette.EmeraldCore
+                    )
+                }
+            }
 
             if (uiState.settings.showGuardStatusOnHome) {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -664,7 +709,8 @@ private fun MinimalistAppDrawerPane(
     onOpenDeepWork: () -> Unit,
     onBackHome: () -> Unit,
     onTapApp: (InstalledAppInfo) -> Unit,
-    onLongPressApp: (InstalledAppInfo) -> Unit
+    onLongPressApp: (InstalledAppInfo) -> Unit,
+    onSelectWheelTheme: (WheelPickerTheme) -> Unit
 ) {
     val hiddenCount = remember(apps) { apps.count { it.isHiddenInLauncher } }
     val visibleApps = remember(apps, searchQuery, showHidden) {
@@ -748,6 +794,8 @@ private fun MinimalistAppDrawerPane(
             apps = visibleApps,
             settings = settings,
             nowMillis = nowMillis,
+            currentTheme = WheelPickerTheme.fromStorageKey(settings.wheelPickerThemeKey),
+            onSelectTheme = onSelectWheelTheme,
             onFocusedAppChanged = { focusedWheelApp = it },
             onLaunchApp = onTapApp,
             onLongPressApp = onLongPressApp,

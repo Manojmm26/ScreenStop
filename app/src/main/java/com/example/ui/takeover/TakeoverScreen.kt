@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.GuardDefaults
 import com.example.data.TakeoverSession
 import com.example.ui.theme.AlabasterInk
 import com.example.ui.theme.CarbonSurface
@@ -78,6 +79,7 @@ import com.example.ui.theme.SafeEmerald
 import com.example.ui.theme.SignalVermilion
 import com.example.ui.theme.SignalVermilionDim
 import com.example.ui.theme.SlateContainer
+import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.ZincMuted
 import com.example.ui.theme.ZincSecondary
 import kotlinx.coroutines.launch
@@ -212,7 +214,54 @@ fun TakeoverScreen(
                         .testTag("takeover_message_text")
                 )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                val cooldownLabel = GuardDefaults.formatCooldownShort(session.requiredCooldownSeconds)
+                val quickUnlockSecs = session.quickUnlockLockedSeconds
+
+                if (quickUnlockSecs != null) {
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Surface(
+                        color = WarningAmber.copy(alpha = 0.14f),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("takeover_quick_unlock_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WarningAmber,
+                                contentDescription = null,
+                                tint = WarningAmber,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = if (quickUnlockSecs <= 0) {
+                                    stringResource(
+                                        R.string.takeover_quick_unlock_instant,
+                                        cooldownLabel
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.takeover_quick_unlock_warning,
+                                        quickUnlockSecs,
+                                        cooldownLabel
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = AlabasterInk
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(if (quickUnlockSecs != null) 12.dp else 22.dp))
 
                 Surface(
                     color = CarbonSurface,
@@ -232,7 +281,7 @@ fun TakeoverScreen(
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
-                            text = stringResource(R.string.takeover_lock_tip),
+                            text = stringResource(R.string.takeover_lock_tip, cooldownLabel),
                             style = MaterialTheme.typography.bodyMedium,
                             color = ZincSecondary
                         )
@@ -262,7 +311,7 @@ fun TakeoverScreen(
                         text = if (wordCount == 1) {
                             stringResource(R.string.takeover_challenge_label_single)
                         } else {
-                            stringResource(R.string.takeover_challenge_label_multi, wordCount)
+                            stringResource(R.string.takeover_challenge_label_sentence)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = ZincSecondary
@@ -292,14 +341,21 @@ fun TakeoverScreen(
                             }
                         }
 
+                        val (challengeFontSize, challengeLineHeight, challengeLetterSpacing) = when {
+                            wordCount == 1 && expectedPhrase.length <= 14 -> Triple(22.sp, 28.sp, 2.4.sp)
+                            wordCount == 1 -> Triple(18.sp, 25.sp, 1.6.sp)
+                            expectedPhrase.length <= 42 -> Triple(17.sp, 25.sp, 1.3.sp)
+                            else -> Triple(15.sp, 23.sp, 0.9.sp)
+                        }
+
                         Text(
                             text = highlightedPhrase,
                             style = TextStyle(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = if (wordCount == 1) 25.sp else 19.sp,
-                                lineHeight = 28.sp,
-                                letterSpacing = if (wordCount == 1) 3.5.sp else 2.sp
+                                fontSize = challengeFontSize,
+                                lineHeight = challengeLineHeight,
+                                letterSpacing = challengeLetterSpacing
                             ),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("takeover_challenge_word")
@@ -314,10 +370,17 @@ fun TakeoverScreen(
                             typedInput = updated.replace("\n", "")
                             if (showMismatchError) showMismatchError = false
                         },
-                        singleLine = true,
+                        singleLine = wordCount == 1,
+                        maxLines = if (wordCount == 1) 1 else 3,
                         placeholder = {
                             Text(
-                                text = stringResource(R.string.takeover_input_placeholder),
+                                text = stringResource(
+                                    if (wordCount == 1) {
+                                        R.string.takeover_input_placeholder
+                                    } else {
+                                        R.string.takeover_input_placeholder_sentence
+                                    }
+                                ),
                                 style = TextStyle(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 15.sp,
@@ -328,8 +391,8 @@ fun TakeoverScreen(
                         textStyle = TextStyle(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 17.sp,
-                            letterSpacing = 1.5.sp,
+                            fontSize = if (wordCount == 1) 16.sp else 15.sp,
+                            letterSpacing = if (wordCount == 1) 1.3.sp else 0.8.sp,
                             color = AlabasterInk
                         ),
                         isError = showMismatchError,

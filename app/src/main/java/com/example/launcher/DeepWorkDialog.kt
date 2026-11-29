@@ -38,14 +38,20 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -75,6 +81,7 @@ import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.WarningAmber
 import com.example.ui.theme.ZincMuted
 import com.example.ui.theme.ZincSecondary
+import kotlinx.coroutines.isActive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,14 +103,28 @@ fun DeepWorkLaunchBar(
     val isActive = settings.isDeepWorkActive(nowMillis)
     val remainingMillis = (settings.deepWorkUntilMillis - nowMillis).coerceAtLeast(0L)
     val endClockFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val barRenderer = remember { DeepWorkFieldRenderer() }
+    var barShaderTime by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) return@LaunchedEffect
+        var lastNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                val dt = if (lastNanos == 0L) 0.016f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = frameNanos
+                barShaderTime += dt
+            }
+        }
+    }
 
     Surface(
         onClick = onClick,
-        color = if (isActive) SafeEmerald.copy(alpha = 0.12f) else CarbonSurface,
+        color = if (isActive) ObsidianCanvas.copy(alpha = 0.84f) else CarbonSurface,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (isActive) SafeEmerald.copy(alpha = 0.55f) else HairlineBorder
+            width = if (isActive) 1.2.dp else 1.dp,
+            color = if (isActive) DeepWorkSciFiPalette.EmeraldCore.copy(alpha = 0.72f) else HairlineBorder
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -112,6 +133,15 @@ fun DeepWorkLaunchBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .drawBehind {
+                    if (isActive) {
+                        barRenderer.drawActiveBarOverlay(
+                            scope = this,
+                            timeSeconds = barShaderTime,
+                            activeProgress = 1f
+                        )
+                    }
+                }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -126,14 +156,14 @@ fun DeepWorkLaunchBar(
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isActive) SafeEmerald.copy(alpha = 0.22f) else SlateContainer
+                            if (isActive) DeepWorkSciFiPalette.EmeraldCore.copy(alpha = 0.22f) else SlateContainer
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.DoNotDisturbOn,
                         contentDescription = null,
-                        tint = if (isActive) SafeEmerald else AlabasterInk,
+                        tint = if (isActive) DeepWorkSciFiPalette.EmeraldCore else AlabasterInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -149,9 +179,18 @@ fun DeepWorkLaunchBar(
                             fontFamily = SpaceGroteskFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            letterSpacing = (-0.2).sp
+                            letterSpacing = if (isActive) 0.5.sp else (-0.2).sp,
+                            shadow = if (isActive) {
+                                Shadow(
+                                    color = DeepWorkSciFiPalette.EmeraldCore.copy(alpha = 0.7f),
+                                    offset = Offset.Zero,
+                                    blurRadius = 12f
+                                )
+                            } else {
+                                null
+                            }
                         ),
-                        color = if (isActive) SafeEmerald else AlabasterInk,
+                        color = if (isActive) DeepWorkSciFiPalette.EmeraldCore else AlabasterInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -171,7 +210,7 @@ fun DeepWorkLaunchBar(
                             stringResource(R.string.deep_work_bar_idle_sub)
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isActive) AlabasterInk.copy(alpha = 0.8f) else ZincSecondary,
+                        color = if (isActive) DeepWorkSciFiPalette.PlasmaWhite.copy(alpha = 0.82f) else ZincSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -181,11 +220,11 @@ fun DeepWorkLaunchBar(
             Spacer(modifier = Modifier.width(8.dp))
 
             Surface(
-                color = if (isActive) SafeEmerald.copy(alpha = 0.2f) else SlateContainer,
+                color = if (isActive) DeepWorkSciFiPalette.EmeraldCore.copy(alpha = 0.18f) else SlateContainer,
                 shape = CircleShape,
                 border = BorderStroke(
                     1.dp,
-                    if (isActive) SafeEmerald.copy(alpha = 0.6f) else HairlineBorder
+                    if (isActive) DeepWorkSciFiPalette.EmeraldCore.copy(alpha = 0.7f) else HairlineBorder
                 )
             ) {
                 Text(
@@ -201,7 +240,7 @@ fun DeepWorkLaunchBar(
                         letterSpacing = 0.6.sp,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (isActive) SafeEmerald else AlabasterInk,
+                    color = if (isActive) DeepWorkSciFiPalette.EmeraldCore else AlabasterInk,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }

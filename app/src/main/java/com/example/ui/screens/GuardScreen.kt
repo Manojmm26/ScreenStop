@@ -99,6 +99,7 @@ fun GuardScreen(
     uiState: GuardUiState,
     onToggleGuard: (Boolean) -> Unit,
     onSelectInterval: (Int) -> Unit,
+    onSelectLockCooldown: (Int) -> Unit,
     onToggleEscalatingFriction: (Boolean) -> Unit,
     onRequestOverlayPermission: () -> Unit,
     onRequestUsagePermission: () -> Unit,
@@ -130,6 +131,7 @@ fun GuardScreen(
                 status = runtime.status,
                 elapsedSeconds = runtime.elapsedSeconds,
                 targetSeconds = runtime.targetSeconds,
+                lockCooldownSeconds = uiState.settings.lockCooldownSeconds,
                 activeSessionLabel = runtime.activeSessionLabel,
                 onToggleGuard = onToggleGuard
             )
@@ -147,7 +149,15 @@ fun GuardScreen(
         item {
             IntervalSelectorCard(
                 intervalMinutes = uiState.settings.intervalMinutes,
+                lockCooldownSeconds = uiState.settings.lockCooldownSeconds,
                 onSelectInterval = onSelectInterval
+            )
+        }
+
+        item {
+            LockCooldownSelectorCard(
+                cooldownSeconds = uiState.settings.lockCooldownSeconds,
+                onSelectCooldown = onSelectLockCooldown
             )
         }
 
@@ -266,6 +276,7 @@ private fun HeroGuardCard(
     status: GuardStatus,
     elapsedSeconds: Int,
     targetSeconds: Int,
+    lockCooldownSeconds: Int,
     activeSessionLabel: String?,
     onToggleGuard: (Boolean) -> Unit
 ) {
@@ -442,7 +453,10 @@ private fun HeroGuardCard(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (isArmed) {
-                            stringResource(R.string.guard_master_hint_on)
+                            stringResource(
+                                R.string.guard_master_hint_on,
+                                GuardDefaults.formatCooldownShort(lockCooldownSeconds)
+                            )
                         } else {
                             stringResource(R.string.guard_master_hint_off)
                         },
@@ -475,7 +489,7 @@ private fun EscalatingFrictionCard(
     consecutiveOverrides: Int,
     onToggle: (Boolean) -> Unit
 ) {
-    val wordCount = GuardDefaults.challengeWordCountForOverrides(consecutiveOverrides, enabled)
+    val tier = GuardDefaults.challengeWordCountForOverrides(consecutiveOverrides, enabled)
     val level = if (enabled) (consecutiveOverrides + 1).coerceAtMost(4) else 1
 
     Surface(
@@ -533,10 +547,13 @@ private fun EscalatingFrictionCard(
                         )
                     ) {
                         Text(
-                            text = if (consecutiveOverrides == 0) {
-                                stringResource(R.string.guard_escalation_badge_base)
-                            } else {
-                                stringResource(R.string.guard_escalation_badge_active, level, wordCount)
+                            text = when {
+                                consecutiveOverrides == 0 ->
+                                    stringResource(R.string.guard_escalation_badge_base)
+                                tier == 2 ->
+                                    stringResource(R.string.guard_escalation_badge_sentence_short, level)
+                                else ->
+                                    stringResource(R.string.guard_escalation_badge_sentence_long, level)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (consecutiveOverrides > 0) SignalVermilion else AlabasterInk,
@@ -746,6 +763,7 @@ private fun PermissionActionRow(
 @Composable
 private fun IntervalSelectorCard(
     intervalMinutes: Int,
+    lockCooldownSeconds: Int,
     onSelectInterval: (Int) -> Unit
 ) {
     Surface(
@@ -875,10 +893,154 @@ private fun IntervalSelectorCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = stringResource(R.string.guard_reset_hint),
+                    text = stringResource(
+                        R.string.guard_reset_hint,
+                        GuardDefaults.formatCooldownShort(lockCooldownSeconds)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = ZincSecondary
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LockCooldownSelectorCard(
+    cooldownSeconds: Int,
+    onSelectCooldown: (Int) -> Unit
+) {
+    Surface(
+        color = CarbonSurface,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, HairlineBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lock_cooldown_card")
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ScreenLockPortrait,
+                            contentDescription = null,
+                            tint = SafeEmerald,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.guard_cooldown_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = AlabasterInk
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(R.string.guard_cooldown_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZincSecondary
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            onSelectCooldown(cooldownSeconds - GuardDefaults.LOCK_COOLDOWN_STEP_SECONDS)
+                        },
+                        enabled = cooldownSeconds > GuardDefaults.MIN_LOCK_COOLDOWN_SECONDS,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = SlateContainer,
+                            contentColor = AlabasterInk,
+                            disabledContainerColor = ObsidianCanvas,
+                            disabledContentColor = ZincMuted
+                        ),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("cooldown_decrease_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Remove,
+                            contentDescription = stringResource(R.string.guard_cooldown_decrease_cd)
+                        )
+                    }
+
+                    Text(
+                        text = GuardDefaults.formatCooldownShort(cooldownSeconds),
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = AlabasterInk,
+                        modifier = Modifier.testTag("cooldown_value_text")
+                    )
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            onSelectCooldown(cooldownSeconds + GuardDefaults.LOCK_COOLDOWN_STEP_SECONDS)
+                        },
+                        enabled = cooldownSeconds < GuardDefaults.MAX_LOCK_COOLDOWN_SECONDS,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = SlateContainer,
+                            contentColor = AlabasterInk,
+                            disabledContainerColor = ObsidianCanvas,
+                            disabledContentColor = ZincMuted
+                        ),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("cooldown_increase_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.guard_cooldown_increase_cd)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                GuardDefaults.LOCK_COOLDOWN_PRESETS_SECONDS.forEach { presetSec ->
+                    val selected = cooldownSeconds == presetSec
+                    Surface(
+                        onClick = { onSelectCooldown(presetSec) },
+                        color = if (selected) AlabasterInk else SlateContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) AlabasterInk else HairlineBorder
+                        ),
+                        modifier = Modifier.testTag("cooldown_preset_${presetSec}s")
+                    ) {
+                        Text(
+                            text = GuardDefaults.formatCooldownShort(presetSec),
+                            style = TextStyle(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            ),
+                            color = if (selected) ObsidianCanvas else AlabasterInk,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    }
+                }
             }
         }
     }

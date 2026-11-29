@@ -236,7 +236,7 @@ fun ScreenStopApp(
                                         if (enabled) {
                                             viewModel.toggleGuard(true)
                                         } else {
-                                            val wordCount = maxOf(
+                                            val tier = maxOf(
                                                 2,
                                                 GuardDefaults.challengeWordCountForOverrides(
                                                     consecutiveOverrides = uiState.runtime.consecutiveOverrides,
@@ -244,14 +244,15 @@ fun ScreenStopApp(
                                                 )
                                             )
                                             pendingFrictionAction = PendingFrictionAction.DisarmGuard(
-                                                challengeWords = GuardDefaults.pickRandomChallengeWords(
-                                                    count = wordCount,
+                                                challengeWords = GuardDefaults.pickChallengeForTier(
+                                                    tier = tier,
                                                     previousWords = emptyList()
                                                 )
                                             )
                                         }
                                     },
                                     onSelectInterval = viewModel::setIntervalMinutes,
+                                    onSelectLockCooldown = viewModel::setLockCooldownSeconds,
                                     onToggleEscalatingFriction = viewModel::setEscalatingFrictionEnabled,
                                     onRequestOverlayPermission = viewModel::openOverlaySettings,
                                     onRequestUsagePermission = viewModel::openUsageAccessSettings,
@@ -279,8 +280,8 @@ fun ScreenStopApp(
                                         pendingFrictionAction = PendingFrictionAction.UnlockDetoxApp(
                                             packageName = packageName,
                                             appLabel = label,
-                                            challengeWords = GuardDefaults.pickRandomChallengeWords(
-                                                count = 2,
+                                            challengeWords = GuardDefaults.pickChallengeForTier(
+                                                tier = 2,
                                                 previousWords = emptyList()
                                             )
                                         )
