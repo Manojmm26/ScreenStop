@@ -98,8 +98,8 @@ internal fun resolvePreservedFocusIndex(
  * 1. CYBER HOLO      — Vertical 3D Cylindrical Glass Drum
  * 2. GRIMOIRE        — 360° Rotary Arcane Astrolabe Dial (polar angle thumb spin)
  * 3. COSMIC VOID     — 2D Free-Pan Constellation Star-Chart (X/Y galaxy navigation)
- * 4. BIOPUNK         — Direct-Touch Cellular Petri Hive (fisheye swell + neural tendrils)
- * 5. STEAM-DECO      — Horizontal Brass Axle Tumbler + Mechanical Ratchet Paddles & Telegraph Keys
+ * 4. BIOPUNK         — One-Gesture Synapse Bloom (A–Z Bio-Spine + live Bezier tendril pods)
+ * 5. STEAM-DECO      — Brass Index Board (TOP + A–Z brass tabs & 2-col Solari launch plaques)
  *
  * Owns a single native-refresh-rate [WheelModeClock] so all 5 modes share one `withFrameNanos`
  * loop, never double-step [WheelSparkEngine] during crossfades, and preserve the focused app
@@ -335,7 +335,7 @@ fun MinimalistWheelAppPicker(
                         onLongPressApp = onLongPressApp
                     )
 
-                    WheelPickerTheme.BIOPUNK_ORGANIC -> BiopunkCellularHiveMode(
+                    WheelPickerTheme.BIOPUNK_ORGANIC -> BiopunkSynapseBloomMode(
                         apps = apps,
                         settings = settings,
                         nowMillis = nowMillis,
@@ -350,7 +350,7 @@ fun MinimalistWheelAppPicker(
                         onLongPressApp = onLongPressApp
                     )
 
-                    WheelPickerTheme.STEAM_DIESEL -> SteamDecoHorizontalAxleMode(
+                    WheelPickerTheme.STEAM_DIESEL -> SteamDecoIndexBoardMode(
                         apps = apps,
                         settings = settings,
                         nowMillis = nowMillis,

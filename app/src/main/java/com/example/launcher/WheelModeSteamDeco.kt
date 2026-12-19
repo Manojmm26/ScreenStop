@@ -1,5 +1,16 @@
 package com.example.launcher
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -7,58 +18,53 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -76,30 +82,173 @@ import com.example.data.GuardDefaults
 import com.example.data.GuardSettings
 import com.example.data.InstalledAppInfo
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.SafeEmerald
 import com.example.ui.theme.SignalVermilion
 import com.example.ui.theme.SignalVermilionDim
 import com.example.ui.theme.WarningAmber
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val BrassCylinderWidth = 104.dp
+internal const val STEAM_TOP_DRAWER_ID = "top"
+private const val STEAM_MAX_TOP_APPS = 12
+private const val STEAM_MAX_ALPHA_DRAWERS = 5
+
+internal data class SteamIndexDrawer(
+    val id: String,
+    val label: String,
+    val isPriorityDrawer: Boolean,
+    val appIndices: List<Int>
+)
 
 /**
- * Variation 5 — STEAM-DECO / INDUSTRIAL DIESELPUNK:
- * Horizontal Brass Axle Tumbler driven by horizontal axle drag, mechanical ratchet stepper
- * paddles, and an A–Z brass telegraph bar. Uses the unified [WheelModeClock], clean horizontal
- * AGSL shader + single analog Boiler Pressure Gauge + 4 Nixie indicator bulbs, and preserves
- * the focused app when switching modes.
+ * Selects pinned favorites first and then highest daily-usage apps for the instant-access `TOP`
+ * drawer. Returns empty when no apps are pinned or used today so we never show a filler drawer.
+ */
+internal fun resolveTopDrawerIndices(
+    apps: List<InstalledAppInfo>,
+    maxCount: Int = STEAM_MAX_TOP_APPS
+): List<Int> {
+    if (apps.isEmpty() || maxCount <= 0) return emptyList()
+    return apps.indices
+        .filter { idx ->
+            val app = apps[idx]
+            app.isPinnedFavorite || app.todayUsageMinutes > 0
+        }
+        .sortedWith(
+            compareByDescending<Int> { apps[it].isPinnedFavorite }
+                .thenByDescending { apps[it].todayUsageMinutes }
+                .thenBy { apps[it].displayLabel.lowercase(Locale.US) }
+        )
+        .take(maxCount)
+}
+
+/**
+ * Partitions an app library (such as 91+ installed apps) into a small, ergonomic set of riveted
+ * brass drawers: an optional `TOP` drawer (pinned + used today) plus balanced non-empty A–Z
+ * range drawers so every tab fits cleanly across one row with zero horizontal scrolling.
+ */
+internal fun buildSteamIndexDrawers(
+    apps: List<InstalledAppInfo>,
+    topLabel: String = "TOP",
+    maxAlphaDrawers: Int = STEAM_MAX_ALPHA_DRAWERS
+): List<SteamIndexDrawer> {
+    if (apps.isEmpty()) return emptyList()
+    val drawers = ArrayList<SteamIndexDrawer>(maxAlphaDrawers + 1)
+
+    val topIndices = resolveTopDrawerIndices(apps)
+    if (topIndices.isNotEmpty()) {
+        drawers.add(
+            SteamIndexDrawer(
+                id = STEAM_TOP_DRAWER_ID,
+                label = topLabel,
+                isPriorityDrawer = true,
+                appIndices = topIndices
+            )
+        )
+    }
+
+    // Group indices by sorted alphabet key ('#' first, then 'A'..'Z')
+    val grouped = LinkedHashMap<Char, MutableList<Int>>()
+    apps.indices
+        .sortedWith(
+            compareBy<Int> {
+                val key = firstAlphabetKey(apps[it])
+                if (key == '#') 0 else 1
+            }
+                .thenBy { firstAlphabetKey(apps[it]) }
+                .thenBy { apps[it].displayLabel.lowercase(Locale.US) }
+        )
+        .forEach { idx ->
+            val key = firstAlphabetKey(apps[idx])
+            grouped.getOrPut(key) { mutableListOf() }.add(idx)
+        }
+
+    val entries = grouped.entries.toList()
+    if (entries.isEmpty()) return drawers
+
+    val bucketCount = minOf(maxAlphaDrawers.coerceAtLeast(1), entries.size)
+    val totalAlphaApps = entries.sumOf { it.value.size }
+    val targetPerBucket = totalAlphaApps.toFloat() / bucketCount
+
+    var startGroup = 0
+    for (bucketIdx in 0 until bucketCount) {
+        val remainingBuckets = bucketCount - bucketIdx
+        if (remainingBuckets == 1) {
+            val slice = entries.subList(startGroup, entries.size)
+            drawers.add(createRangeDrawer(slice, bucketIdx))
+            break
+        }
+
+        val maxEnd = entries.size - (remainingBuckets - 1)
+        var endGroup = startGroup + 1
+        var runningCount = entries[startGroup].value.size
+        while (endGroup < maxEnd) {
+            val nextCount = runningCount + entries[endGroup].value.size
+            val curDist = kotlin.math.abs(runningCount - targetPerBucket)
+            val nextDist = kotlin.math.abs(nextCount - targetPerBucket)
+            if (nextDist <= curDist) {
+                runningCount = nextCount
+                endGroup++
+            } else {
+                break
+            }
+        }
+        val slice = entries.subList(startGroup, endGroup)
+        drawers.add(createRangeDrawer(slice, bucketIdx))
+        startGroup = endGroup
+    }
+
+    return drawers
+}
+
+private fun createRangeDrawer(
+    slice: List<Map.Entry<Char, MutableList<Int>>>,
+    bucketIdx: Int
+): SteamIndexDrawer {
+    val firstKey = slice.first().key
+    val lastKey = slice.last().key
+    val label = if (firstKey == lastKey) firstKey.toString() else "$firstKey–$lastKey"
+    val mergedIndices = ArrayList<Int>(slice.sumOf { it.value.size })
+    slice.forEach { mergedIndices.addAll(it.value) }
+    return SteamIndexDrawer(
+        id = "range_${bucketIdx}_${firstKey}_$lastKey",
+        label = label,
+        isPriorityDrawer = false,
+        appIndices = mergedIndices
+    )
+}
+
+/**
+ * Resolves the drawer containing [globalAppIndex], preferring an A–Z drawer so switching modes
+ * lands predictably on the app's alphabetical plate drawer.
+ */
+internal fun findSteamDrawerIndexForApp(
+    drawers: List<SteamIndexDrawer>,
+    globalAppIndex: Int
+): Int {
+    if (drawers.isEmpty()) return 0
+    val alphaMatch = drawers.indexOfFirst { !it.isPriorityDrawer && globalAppIndex in it.appIndices }
+    if (alphaMatch >= 0) return alphaMatch
+    val anyMatch = drawers.indexOfFirst { globalAppIndex in it.appIndices }
+    return if (anyMatch >= 0) anyMatch else 0
+}
+
+/**
+ * Variation 5 — STEAM-DECO / BRASS INDEX BOARD:
+ * Built for effortless 1–2 tap access across 91+ apps with zero typing and zero awkward controls.
+ * - Top riveted Brass Index Tabs slice the library into an instant `TOP` drawer (pinned + used
+ *   today) plus balanced A–Z range drawers that all fit across one row.
+ * - Spacious 2-column Solari plaque board displays 10–14 apps at once with direct 1-tap launch,
+ *   long-press options, glowing Nixie status lamps, and daily usage readouts.
+ * - Swipe left/right across the board or tap the brass ratchet chevrons to clunk between drawers
+ *   with a mechanical split-flap wave, analog boiler gauge needle sweep, forge sparks, and heavy
+ *   cast-iron ratchet haptics.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SteamDecoHorizontalAxleMode(
+fun SteamDecoIndexBoardMode(
     apps: List<InstalledAppInfo>,
     settings: GuardSettings,
     nowMillis: Long,
@@ -115,590 +264,620 @@ fun SteamDecoHorizontalAxleMode(
     modifier: Modifier = Modifier
 ) {
     val theme = WheelPickerTheme.STEAM_DIESEL
-    val safeInitial = if (apps.isEmpty()) 0 else initialFocusedIndex.coerceIn(0, apps.lastIndex)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = safeInitial)
-    val snapFlingBehavior = rememberThemeSnapFlingBehavior(listState = listState, theme = theme)
-    val scope = rememberCoroutineScope()
     val view = LocalView.current
-    val localDensity = LocalDensity.current
-    val itemWidthPx = with(localDensity) { BrassCylinderWidth.toPx() }
-
-    var axleSizePx by remember { mutableStateOf(IntSize.Zero) }
-    var lastMovedRight by remember { mutableStateOf(true) }
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 46.dp.toPx() }
     val latestAccent by rememberUpdatedState(activeAccent)
+    val topLabel = stringResource(R.string.launcher_diesel_drawer_top)
 
-    val listSig = remember(apps) { apps.firstOrNull()?.packageName to apps.size }
-    var initializedSig by remember { mutableStateOf<Pair<String?, Int>?>(null) }
-    LaunchedEffect(listSig) {
-        if (initializedSig != null && initializedSig != listSig && apps.isNotEmpty()) {
-            listState.scrollToItem(0)
+    val drawers = remember(apps, topLabel) { buildSteamIndexDrawers(apps, topLabel = topLabel) }
+    val safeInitial = if (apps.isEmpty()) 0 else initialFocusedIndex.coerceIn(0, apps.lastIndex)
+
+    var selectedDrawerIndex by remember(drawers) {
+        mutableIntStateOf(
+            if (apps.isNotEmpty() && drawers.isNotEmpty()) {
+                val hasPriority = drawers.firstOrNull()?.isPriorityDrawer == true
+                if (safeInitial == 0 && hasPriority) 0
+                else findSteamDrawerIndexForApp(drawers, safeInitial)
+            } else {
+                0
+            }
+        )
+    }
+    var slideDirection by remember { mutableIntStateOf(1) }
+    var focusedGlobalIndex by remember { mutableIntStateOf(safeInitial) }
+    var arenaSizePx by remember { mutableStateOf(IntSize.Zero) }
+    var flapWaveVersion by remember { mutableIntStateOf(0) }
+
+    val safeDrawerIdx = if (drawers.isEmpty()) 0 else selectedDrawerIndex.coerceIn(0, drawers.lastIndex)
+    val activeDrawer = drawers.getOrNull(safeDrawerIdx)
+
+    // Keep focused app aligned with external list updates
+    LaunchedEffect(apps, safeDrawerIdx) {
+        if (apps.isEmpty() || activeDrawer == null) return@LaunchedEffect
+        if (focusedGlobalIndex !in activeDrawer.appIndices) {
+            focusedGlobalIndex = activeDrawer.appIndices.firstOrNull() ?: 0
         }
-        initializedSig = listSig
+        onFocusedIndexChanged(focusedGlobalIndex)
     }
 
-    val centeredIndex by remember(listState, apps) {
-        derivedStateOf { resolveHorizontalCenteredIndex(listState, apps.size) }
-    }
-    val focusedApp = apps.getOrNull(centeredIndex)
-    LaunchedEffect(centeredIndex, apps.size) {
-        onFocusedIndexChanged(centeredIndex)
+    // Mechanical split-flap cascade wave on drawer flip
+    val cascadeAnim = remember { Animatable(1f) }
+    LaunchedEffect(safeDrawerIdx, flapWaveVersion) {
+        cascadeAnim.snapTo(0f)
+        cascadeAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 260)
+        )
     }
 
-    // Heavy mechanical ratchet clunk + forge spark burst on each tumbler notch
-    var prevTick by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(centeredIndex, apps.size) {
-        if (apps.isNotEmpty() && prevTick != -1 && centeredIndex != prevTick) {
-            lastMovedRight = centeredIndex > prevTick
-            hapticEngine.play(
-                theme = theme,
-                event = WheelHapticEvent.DETENT,
-                view = view,
-                intensity = (0.90f + clock.spinEnergy * 0.25f).coerceIn(0.90f, 1.3f)
-            )
-            clock.triggerSnapPulse(amount = 1f, energyBoost = 0.25f)
-            if (axleSizePx.width > 0 && axleSizePx.height > 0) {
-                sparkEngine.emitDetentSparks(
-                    viewportWidth = axleSizePx.width.toFloat(),
-                    viewportHeight = axleSizePx.height.toFloat(),
-                    spinIntensity = (0.75f + clock.spinEnergy).coerceIn(0.75f, 1.8f),
-                    scrollingDown = lastMovedRight,
-                    accentColor = activeAccent,
+    val gaugeFraction = if (drawers.size <= 1) 0.5f else safeDrawerIdx.toFloat() / (drawers.size - 1)
+    val animatedNeedle by animateFloatAsState(
+        targetValue = gaugeFraction,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        label = "boilerIndexNeedle"
+    )
+
+    fun fireRatchetFeedback(isSettle: Boolean) {
+        hapticEngine.play(
+            theme = theme,
+            event = if (isSettle) WheelHapticEvent.SETTLE else WheelHapticEvent.DETENT,
+            view = view,
+            intensity = if (isSettle) 1.05f else 1.15f
+        )
+        clock.injectMotion(instantEnergy = 1.05f, phaseDelta = slideDirection * 2.2f)
+        clock.triggerSnapPulse(amount = 0.95f, energyBoost = 0.35f)
+        if (arenaSizePx.width > 0 && arenaSizePx.height > 0) {
+            if (isSettle) {
+                sparkEngine.emitSnapFlare(
+                    viewportWidth = arenaSizePx.width.toFloat(),
+                    viewportHeight = arenaSizePx.height.toFloat(),
+                    accentColor = latestAccent,
                     theme = theme
                 )
-            }
-        }
-        prevTick = centeredIndex
-    }
-
-    // Observe horizontal axle movement via snapshotFlow (zero extra withFrameNanos loop!)
-    LaunchedEffect(listState, itemWidthPx) {
-        var prevPos = listState.firstVisibleItemIndex * itemWidthPx + listState.firstVisibleItemScrollOffset
-        var prevTimeNs = System.nanoTime()
-        var wasScrolling = false
-
-        snapshotFlow {
-            (listState.firstVisibleItemIndex * itemWidthPx + listState.firstVisibleItemScrollOffset) to
-                listState.isScrollInProgress
-        }.collect { (curPos, scrollingNow) ->
-            val nowNs = System.nanoTime()
-            val dt = ((nowNs - prevTimeNs) / 1_000_000_000f).coerceIn(0.008f, 0.1f)
-            val deltaPx = curPos - prevPos
-            prevPos = curPos
-            prevTimeNs = nowNs
-
-            if (abs(deltaPx) > 0.5f) {
-                lastMovedRight = deltaPx > 0f
-                val vel = deltaPx / dt
-                clock.injectMotion(
-                    instantEnergy = (abs(vel) / 1350f).coerceIn(0f, 1.5f),
-                    phaseDelta = deltaPx * 0.032f
-                )
-                if (abs(vel) > 360f && axleSizePx.width > 0) {
-                    sparkEngine.emitSpinShearSparks(
-                        viewportWidth = axleSizePx.width.toFloat(),
-                        viewportHeight = axleSizePx.height.toFloat(),
-                        velocityPxPerSec = vel,
-                        accentColor = latestAccent,
-                        theme = theme
-                    )
-                }
-            }
-
-            if (wasScrolling && !scrollingNow && axleSizePx.width > 0) {
-                clock.triggerSnapPulse(1f)
-                hapticEngine.play(theme = theme, event = WheelHapticEvent.SETTLE, view = view)
-                sparkEngine.emitSnapFlare(
-                    viewportWidth = axleSizePx.width.toFloat(),
-                    viewportHeight = axleSizePx.height.toFloat(),
+            } else {
+                sparkEngine.emitDetentSparks(
+                    viewportWidth = arenaSizePx.width.toFloat(),
+                    viewportHeight = arenaSizePx.height.toFloat(),
+                    spinIntensity = 1.15f,
+                    scrollingDown = slideDirection >= 0,
                     accentColor = latestAccent,
                     theme = theme
                 )
             }
-            wasScrolling = scrollingNow
         }
     }
 
-    val alphabetSections = remember(apps) { buildAlphabetIndex(apps) }
-    val activeLetter = remember(focusedApp) { firstAlphabetKey(focusedApp) }
-
-    fun stepRatchet(delta: Int) {
-        if (apps.isEmpty()) return
-        val next = (centeredIndex + delta).coerceIn(0, apps.lastIndex)
-        if (next != centeredIndex) {
-            hapticEngine.play(
-                theme = theme,
-                event = WheelHapticEvent.DETENT,
-                view = view,
-                intensity = 1.15f
-            )
-            clock.triggerSnapPulse(amount = 0.8f, energyBoost = 0.7f)
-            scope.launch { listState.animateScrollToItem(next) }
-        }
+    fun selectDrawer(targetIdx: Int) {
+        if (drawers.isEmpty()) return
+        val wrapped = (targetIdx + drawers.size) % drawers.size
+        if (wrapped == safeDrawerIdx) return
+        slideDirection = if (
+            (wrapped > safeDrawerIdx && !(safeDrawerIdx == 0 && wrapped == drawers.lastIndex)) ||
+            (safeDrawerIdx == drawers.lastIndex && wrapped == 0)
+        ) 1 else -1
+        selectedDrawerIndex = wrapped
+        flapWaveVersion++
+        val firstApp = drawers[wrapped].appIndices.firstOrNull() ?: 0
+        focusedGlobalIndex = firstApp
+        onFocusedIndexChanged(firstApp)
+        fireRatchetFeedback(isSettle = true)
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val brassPlateDark = Color(0xFF1A120C)
+    val brassPlateRim = Color(0xFF8C6235)
+    val brassRivet = Color(0xFFD99A4E)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { arenaSizePx = it }
     ) {
-        // Horizontal Cast-Iron & Riveted Brass Tumbler Chassis
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .onSizeChanged { axleSizePx = it }
-        ) {
-            val compactMode = maxHeight < 220.dp
-            val horizontalPad = ((maxWidth - BrassCylinderWidth) / 2f).coerceAtLeast(0.dp)
-
-            // Layer 0: Bespoke Industrial Brass Backdrop
-            WheelThemeBackdropArtwork(
+        // Warm brushed-bronze shader backdrop
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            shaderRenderer.drawThemeShaderBackdrop(
+                scope = this,
                 theme = theme,
-                modifier = Modifier.fillMaxSize()
+                timeSeconds = clock.shaderTime,
+                spinEnergy = clock.spinEnergy,
+                scrollPhase = clock.scrollPhase,
+                accentColor = activeAccent
             )
+        }
 
-            // Layer 1: Horizontal Brass Axle AGSL Shader + Meshing Gear Racks + Analog Pressure Gauge + 4 Nixie Bulbs
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                shaderRenderer.drawThemeShaderBackdrop(
-                    scope = this,
-                    theme = theme,
-                    timeSeconds = clock.shaderTime,
-                    spinEnergy = clock.spinEnergy,
-                    scrollPhase = clock.scrollPhase,
-                    accentColor = activeAccent
-                )
-
-                val w = size.width
-                val h = size.height
-                val brass = theme.secondaryAccent
-                val gold = theme.tertiaryAccent
-                val nixie = theme.primaryAccent
-                val padX = 12.dp.toPx()
-                val padY = 10.dp.toPx()
-
-                // Cast-iron bolted chassis border
-                drawRoundRect(
-                    color = Color(0xFF47311E).copy(alpha = 0.85f),
-                    topLeft = Offset(padX, padY),
-                    size = Size(w - 2f * padX, h - 2f * padY),
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                    style = Stroke(width = 2.6.dp.toPx())
-                )
-
-                // Horizontal meshing gear teeth along TOP & BOTTOM of the axle (zero vertical gear clutter!)
-                val toothPitch = 14.dp.toPx()
-                val phaseOffset = ((-clock.scrollPhase * 9.5f) % toothPitch + toothPitch) % toothPitch
-                val toothW = 5.5.dp.toPx()
-                val toothH = 6.dp.toPx()
-                val topTrackY = h * 0.14f
-                val bottomTrackY = h * 0.86f - toothH
-                var x = padX + 6.dp.toPx() + phaseOffset
-                while (x < w - padX - 6.dp.toPx() - toothW) {
-                    val distMid = abs(x - w * 0.5f) / (w * 0.5f)
-                    val alpha = (1f - distMid * 0.6f).coerceIn(0.22f, 0.92f)
-                    drawRect(
-                        color = brass.copy(alpha = alpha * 0.78f),
-                        topLeft = Offset(x, topTrackY),
-                        size = Size(toothW, toothH)
-                    )
-                    drawRect(
-                        color = brass.copy(alpha = alpha * 0.78f),
-                        topLeft = Offset(x, bottomTrackY),
-                        size = Size(toothW, toothH)
-                    )
-                    x += toothPitch
-                }
-
-                // Center brass clamping reticle framing the active cylinder
-                val reticleW = BrassCylinderWidth.toPx() + 8.dp.toPx()
-                val reticleLeft = (w - reticleW) * 0.5f
-                val reticleTop = h * 0.18f
-                val reticleH = h * 0.64f
-                drawRoundRect(
-                    color = activeAccent.copy(alpha = (0.28f + clock.snapPulse * 0.35f).coerceAtMost(0.65f)),
-                    topLeft = Offset(reticleLeft, reticleTop),
-                    size = Size(reticleW, reticleH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                    style = Stroke(width = 6.dp.toPx()),
-                    blendMode = BlendMode.Plus
-                )
-                drawRoundRect(
-                    color = gold.copy(alpha = 0.88f),
-                    topLeft = Offset(reticleLeft, reticleTop),
-                    size = Size(reticleW, reticleH),
-                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                    style = Stroke(width = 1.8.dp.toPx())
-                )
-
-                // Single Analog Boiler Pressure Dial (top-left) reacting live to spinEnergy
-                if (!compactMode) {
-                    val gaugeR = 16.dp.toPx()
-                    val gaugeCenter = Offset(padX + 26.dp.toPx(), padY + 26.dp.toPx())
-                    drawCircle(color = Color(0xFF1A1109), radius = gaugeR, center = gaugeCenter)
-                    drawCircle(color = brass, radius = gaugeR, center = gaugeCenter, style = Stroke(width = 1.6.dp.toPx()))
-                    for (t in 0..6) {
-                        val rad = (135f + t * 45f) * (PI.toFloat() / 180f)
-                        drawLine(
-                            color = if (t >= 5) SignalVermilion else gold.copy(alpha = 0.7f),
-                            start = Offset(gaugeCenter.x + cos(rad) * gaugeR * 0.65f, gaugeCenter.y + sin(rad) * gaugeR * 0.65f),
-                            end = Offset(gaugeCenter.x + cos(rad) * gaugeR * 0.88f, gaugeCenter.y + sin(rad) * gaugeR * 0.88f),
-                            strokeWidth = 1.1.dp.toPx()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Compact Mechanical Brass Header: Ratchet Prev | Drawer Status + Boiler Gauge | Ratchet Next
+            Surface(
+                color = brassPlateDark.copy(alpha = 0.88f),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.2.dp, brassPlateRim.copy(alpha = 0.72f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { selectDrawer(safeDrawerIdx - 1) },
+                        enabled = drawers.size > 1,
+                        modifier = Modifier.testTag("diesel_ratchet_prev")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.launcher_diesel_prev_cd),
+                            tint = if (drawers.size > 1) brassRivet else theme.textMuted.copy(alpha = 0.4f),
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    val needleDeg = 140f + (clock.spinEnergy.coerceIn(0f, 1.4f) / 1.4f) * 245f + sin(clock.shaderTime * 9f) * 3f
-                    val needleRad = needleDeg * (PI.toFloat() / 180f)
-                    drawLine(
-                        color = nixie,
-                        start = gaugeCenter,
-                        end = Offset(
-                            gaugeCenter.x + cos(needleRad) * gaugeR * 0.72f,
-                            gaugeCenter.y + sin(needleRad) * gaugeR * 0.72f
-                        ),
-                        strokeWidth = 1.6.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(color = gold, radius = 2.dp.toPx(), center = gaugeCenter)
 
-                    // 4 glowing Nixie indicator bulbs along bottom iron rail
-                    val bulbY = h - padY - 12.dp.toPx()
-                    val glow = (0.60f + clock.spinEnergy * 0.40f).coerceIn(0.60f, 1f)
-                    for (b in 0 until 4) {
-                        val bx = w * (0.26f + b * 0.16f)
-                        val flicker = 0.78f + 0.22f * sin(clock.shaderTime * (6f + b * 1.7f))
-                        val bulbColor = if (b == 1 || b == 2) activeAccent else nixie
-                        drawCircle(bulbColor.copy(alpha = 0.35f * glow * flicker), 6.5.dp.toPx(), Offset(bx, bulbY), blendMode = BlendMode.Plus)
-                        drawCircle(bulbColor.copy(alpha = 0.92f * flicker), 2.6.dp.toPx(), Offset(bx, bulbY))
-                        drawCircle(Color(0xFFFFF6DC), 1.1.dp.toPx(), Offset(bx, bulbY))
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        // Compact analog brass dial gauge showing alphabet drawer position
+                        Canvas(modifier = Modifier.size(width = 48.dp, height = 28.dp)) {
+                            val cx = size.width / 2f
+                            val cy = size.height * 0.88f
+                            val radius = size.height * 0.72f
+                            drawArc(
+                                color = brassPlateRim.copy(alpha = 0.38f),
+                                startAngle = 180f,
+                                sweepAngle = 180f,
+                                useCenter = false,
+                                topLeft = Offset(cx - radius, cy - radius),
+                                size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                                style = Stroke(width = 4f, cap = StrokeCap.Round)
+                            )
+                            drawArc(
+                                color = activeAccent.copy(alpha = 0.9f),
+                                startAngle = 180f,
+                                sweepAngle = 180f * animatedNeedle.coerceIn(0.06f, 1f),
+                                useCenter = false,
+                                topLeft = Offset(cx - radius, cy - radius),
+                                size = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f),
+                                style = Stroke(width = 4f, cap = StrokeCap.Round)
+                            )
+                            val angleRad = PI * (1.0 - animatedNeedle.toDouble())
+                            val tipX = cx + (cos(angleRad) * (radius * 0.88f)).toFloat()
+                            val tipY = cy - (sin(angleRad) * (radius * 0.88f)).toFloat()
+                            drawLine(
+                                color = Color(0xFFFFE5B8),
+                                start = Offset(cx, cy),
+                                end = Offset(tipX, tipY),
+                                strokeWidth = 2.6f,
+                                cap = StrokeCap.Round
+                            )
+                            drawCircle(color = brassRivet, radius = 3.6f, center = Offset(cx, cy))
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Column(verticalArrangement = Arrangement.Center) {
+                            Text(
+                                text = activeDrawer?.label ?: "--",
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 1.4.sp,
+                                    shadow = Shadow(activeAccent.copy(alpha = 0.55f), Offset.Zero, 10f)
+                                ),
+                                color = theme.textPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.launcher_diesel_drawer_count,
+                                    activeDrawer?.appIndices?.size ?: 0
+                                ),
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 0.8.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = theme.textMuted,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { selectDrawer(safeDrawerIdx + 1) },
+                        enabled = drawers.size > 1,
+                        modifier = Modifier.testTag("diesel_ratchet_next")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.launcher_diesel_next_cd),
+                            tint = if (drawers.size > 1) brassRivet else theme.textMuted.copy(alpha = 0.4f),
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
 
-            // Layer 2: Horizontal 3D Y-Axis Rotating Brass Cylinder Tumblers (LazyRow!)
-            LazyRow(
-                state = listState,
-                flingBehavior = snapFlingBehavior,
-                contentPadding = PaddingValues(horizontal = horizontalPad),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // One-Row Riveted Brass Index Tab Strip (fits all drawers with ZERO scrolling)
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("launcher_drawer_list")
+                    .fillMaxWidth()
+                    .testTag("diesel_index_tab_row"),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                itemsIndexed(items = apps, key = { _, app -> app.packageName }) { index, app ->
-                    val isCentered = index == centeredIndex
-                    val isLocked = app.isDetoxLocked(nowMillis)
-                    val isDeepWork = !isLocked && app.isRestrictedByDeepWork(settings, nowMillis)
-                    val isBlocked = isLocked || isDeepWork
-                    val remaining = if (isLocked) {
-                        (app.blockedUntilMillis ?: 0L) - nowMillis
+                drawers.forEachIndexed { idx, drawer ->
+                    val selected = idx == safeDrawerIdx
+                    val tabBg = if (selected) {
+                        Brush.verticalGradient(
+                            listOf(activeAccent.copy(alpha = 0.30f), brassPlateDark.copy(alpha = 0.96f))
+                        )
                     } else {
-                        (settings.deepWorkUntilMillis - nowMillis).coerceAtLeast(0L)
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF281B12).copy(alpha = 0.90f), brassPlateDark.copy(alpha = 0.88f))
+                        )
                     }
-
                     Box(
                         modifier = Modifier
-                            .width(BrassCylinderWidth)
-                            .fillMaxHeight(if (compactMode) 0.72f else 0.60f)
-                            .graphicsLayer {
-                                val layoutInfo = listState.layoutInfo
-                                val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-                                if (itemInfo != null) {
-                                    val vpCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
-                                    val halfSpan = ((layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset) / 2f)
-                                        .coerceAtLeast(1f)
-                                    val itemCenter = itemInfo.offset + itemInfo.size / 2f
-                                    val norm = ((itemCenter - vpCenter) / halfSpan).coerceIn(-1.25f, 1.25f)
-                                    val absDist = abs(norm)
-
-                                    cameraDistance = 12f * density
-                                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                    rotationY = norm * 52f
-                                    val s = (1.03f - absDist * 0.24f).coerceIn(0.72f, 1.05f)
-                                    scaleX = s
-                                    scaleY = s
-                                    val kickX = if (isCentered) {
-                                        sin(clock.snapPulse * PI.toFloat()) * (if (lastMovedRight) 5f else -5f) * density
-                                    } else {
-                                        0f
-                                    }
-                                    translationX = kickX
-                                    alpha = (1f - absDist * 0.72f).coerceIn(0.24f, 1f)
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(tabBg)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) activeAccent else brassPlateRim.copy(alpha = 0.50f),
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .clickable {
+                                if (idx != safeDrawerIdx) {
+                                    selectDrawer(idx)
+                                } else {
+                                    fireRatchetFeedback(isSettle = false)
                                 }
                             }
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = if (isCentered) {
-                                        listOf(Color(0xFF3A2413), Color(0xFF1D1209), Color(0xFF3A2413))
-                                    } else {
-                                        listOf(Color(0xFF23160C), Color(0xFF140D07), Color(0xFF23160C))
-                                    }
-                                )
-                            )
-                            .drawBehind {
-                                val borderCol = when {
-                                    isBlocked -> SignalVermilion
-                                    isCentered -> activeAccent
-                                    else -> theme.secondaryAccent.copy(alpha = 0.45f)
-                                }
-                                drawRoundRect(
-                                    color = borderCol,
-                                    topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-                                    size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
-                                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-                                    style = Stroke(width = if (isCentered) 1.8.dp.toPx() else 1.dp.toPx())
-                                )
-                                val inset = 6.dp.toPx()
-                                val r = 2.dp.toPx()
-                                val riv = if (isCentered) theme.tertiaryAccent else theme.secondaryAccent
-                                drawCircle(riv, r, Offset(inset, inset))
-                                drawCircle(riv, r, Offset(size.width - inset, inset))
-                                drawCircle(riv, r, Offset(inset, size.height - inset))
-                                drawCircle(riv, r, Offset(size.width - inset, size.height - inset))
-                            }
-                            .combinedClickable(
-                                onClick = {
-                                    if (isCentered) onLaunchApp(app)
-                                    else scope.launch { listState.animateScrollToItem(index) }
-                                },
-                                onLongClick = { onLongPressApp(app) }
-                            )
-                            .padding(horizontal = 8.dp, vertical = if (compactMode) 8.dp else 12.dp)
-                            .testTag("launcher_wheel_item_${app.packageName}"),
+                            .testTag("diesel_drawer_tab_${drawer.id}"),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxSize()
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xFF0E0905))
-                                    .border(
-                                        0.8.dp,
-                                        theme.secondaryAccent.copy(alpha = if (isCentered) 0.8f else 0.35f),
-                                        RoundedCornerShape(3.dp)
-                                    )
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
+                            Text(
+                                text = drawer.label,
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontSize = if (drawer.label.length >= 4) 10.sp else 11.5.sp,
+                                    letterSpacing = 0.4.sp
+                                ),
+                                color = if (selected) theme.textPrimary else theme.textSecondary.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(18.dp)
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(activeAccent)
+                                )
+                            } else {
                                 Text(
-                                    text = String.format(Locale.US, "%02d", (index + 1) % 100),
+                                    text = drawer.appIndices.size.toString(),
                                     style = TextStyle(
                                         fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 9.sp,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = if (isCentered) theme.primaryAccent else theme.textMuted
+                                    color = theme.textMuted.copy(alpha = 0.8f),
+                                    maxLines = 1
                                 )
-                            }
-
-                            Text(
-                                text = app.displayLabel.uppercase(Locale.getDefault()),
-                                textAlign = TextAlign.Center,
-                                style = TextStyle(
-                                    fontFamily = theme.fontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = if (isCentered) 14.sp else 12.sp,
-                                    letterSpacing = 0.9.sp,
-                                    shadow = if (isCentered) Shadow(activeAccent, Offset.Zero, 14f) else null
-                                ),
-                                color = if (isBlocked) SignalVermilion else if (isCentered) theme.textPrimary else theme.textSecondary,
-                                maxLines = if (compactMode) 2 else 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            when {
-                                isBlocked -> {
-                                    Surface(
-                                        color = SignalVermilionDim,
-                                        shape = RoundedCornerShape(3.dp),
-                                        border = BorderStroke(1.dp, SignalVermilion.copy(alpha = 0.65f))
-                                    ) {
-                                        Text(
-                                            text = GuardDefaults.formatRemainingLock(remaining),
-                                            style = TextStyle(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = SignalVermilion,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-
-                                app.shouldShowDailyUsage -> {
-                                    Text(
-                                        text = stringResource(R.string.launcher_usage_minutes, app.todayUsageMinutes),
-                                        style = TextStyle(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = if (app.todayUsageMinutes >= 30) WarningAmber else theme.tertiaryAccent,
-                                        modifier = Modifier.testTag("launcher_wheel_usage_${app.packageName}")
-                                    )
-                                }
-
-                                app.isException -> {
-                                    Text(
-                                        text = "EXEMPT",
-                                        style = TextStyle(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = SafeEmerald
-                                    )
-                                }
-
-                                else -> {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isCentered) activeAccent else theme.secondaryAccent.copy(alpha = 0.45f))
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
 
-            // Left & right obsidian housing vignette fades
+            // Swipeable 2-Column Solari Brass Plaque Board (direct 1-tap launch!)
             Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(26.dp)
-                    .background(Brush.horizontalGradient(listOf(ObsidianCanvas, Color.Transparent)))
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .width(26.dp)
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, ObsidianCanvas)))
-            )
-
-            // Layer 3: Heavy Forge Sparks + Rising Pressurized Steam Puffs Overlay
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                @Suppress("UNUSED_VARIABLE")
-                val tick = clock.particleTick
-                sparkEngine.draw(
-                    scope = this,
-                    accentColor = activeAccent,
-                    spinEnergy = clock.spinEnergy,
-                    theme = theme
-                )
-            }
-        }
-
-        // Tactile Mechanical Ratchet Stepper Paddles + A-Z Brass Telegraph Key Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Surface(
-                onClick = { stepRatchet(-1) },
-                color = Color(0xFF24160B),
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.2.dp, theme.secondaryAccent.copy(alpha = 0.72f)),
-                modifier = Modifier
-                    .size(width = 44.dp, height = 34.dp)
-                    .testTag("diesel_ratchet_prev")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = stringResource(R.string.launcher_diesel_prev_cd),
-                        tint = theme.tertiaryAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                alphabetSections.forEach { (letter, targetIdx) ->
-                    val selected = letter == activeLetter
-                    Box(
-                        modifier = Modifier
-                            .size(width = 28.dp, height = 30.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (selected) activeAccent.copy(alpha = 0.25f) else Color(0xFF191009))
-                            .border(
-                                width = if (selected) 1.2.dp else 0.8.dp,
-                                color = if (selected) activeAccent else theme.secondaryAccent.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(4.dp)
-                            )
-                            .clickable {
-                                hapticEngine.play(
-                                    theme = theme,
-                                    event = WheelHapticEvent.DETENT,
-                                    view = view,
-                                    intensity = 1.05f
-                                )
-                                scope.launch { listState.animateScrollToItem(targetIdx) }
+                    .fillMaxWidth()
+                    .pointerInput(drawers.size, safeDrawerIdx, swipeThresholdPx) {
+                        if (drawers.size <= 1) return@pointerInput
+                        var dragAccum = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount },
+                            onDragEnd = {
+                                when {
+                                    dragAccum <= -swipeThresholdPx -> selectDrawer(safeDrawerIdx + 1)
+                                    dragAccum >= swipeThresholdPx -> selectDrawer(safeDrawerIdx - 1)
+                                }
+                                dragAccum = 0f
                             },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = letter.toString(),
-                            style = TextStyle(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 11.sp
-                            ),
-                            color = if (selected) theme.textPrimary else theme.textMuted
+                            onDragCancel = { dragAccum = 0f }
                         )
+                    }
+                    .testTag("diesel_plaque_board")
+            ) {
+                AnimatedContent(
+                    targetState = safeDrawerIdx,
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (slideInHorizontally(tween(200)) { fullW -> dir * (fullW / 4) } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(170)) { fullW -> -dir * (fullW / 4) } + fadeOut(tween(140)))
+                    },
+                    label = "dieselDrawerTransition"
+                ) { drawerIdx ->
+                    val drawer = drawers.getOrNull(drawerIdx)
+                    val appIndices = drawer?.appIndices ?: emptyList()
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(
+                            items = appIndices,
+                            key = { _, globalIdx -> apps[globalIdx].packageName }
+                        ) { localPos, globalIdx ->
+                            val app = apps[globalIdx]
+                            val isFocused = globalIdx == focusedGlobalIndex
+                            val isLocked = app.isDetoxLocked(nowMillis)
+                            val isDeepWork = !isLocked && app.isRestrictedByDeepWork(settings, nowMillis)
+                            val isBlocked = isLocked || isDeepWork
+                            val remaining = if (isLocked) {
+                                (app.blockedUntilMillis ?: 0L) - nowMillis
+                            } else {
+                                (settings.deepWorkUntilMillis - nowMillis).coerceAtLeast(0L)
+                            }
+                            val accent = theme.resolveFocusedAccent(app, isBlocked)
+
+                            SteamBrassPlaqueTile(
+                                app = app,
+                                isFocused = isFocused,
+                                isBlocked = isBlocked,
+                                remainingLockMillis = remaining,
+                                plaqueAccent = accent,
+                                theme = theme,
+                                cascadeIndex = localPos,
+                                cascadeProgress = { cascadeAnim.value },
+                                onClick = {
+                                    focusedGlobalIndex = globalIdx
+                                    onFocusedIndexChanged(globalIdx)
+                                    onLaunchApp(app)
+                                },
+                                onLongClick = {
+                                    focusedGlobalIndex = globalIdx
+                                    onFocusedIndexChanged(globalIdx)
+                                    fireRatchetFeedback(isSettle = false)
+                                    onLongPressApp(app)
+                                }
+                            )
+                        }
                     }
                 }
             }
+        }
 
-            Surface(
-                onClick = { stepRatchet(1) },
-                color = Color(0xFF24160B),
-                shape = RoundedCornerShape(4.dp),
-                border = BorderStroke(1.2.dp, theme.secondaryAccent.copy(alpha = 0.72f)),
-                modifier = Modifier
-                    .size(width = 44.dp, height = 34.dp)
-                    .testTag("diesel_ratchet_next")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = stringResource(R.string.launcher_diesel_next_cd),
-                        tint = theme.tertiaryAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+        // Forge sparks overlay driven by shared native-refresh-rate clock
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            @Suppress("UNUSED_VARIABLE")
+            val frame = clock.particleTick
+            sparkEngine.draw(
+                scope = this,
+                accentColor = activeAccent,
+                spinEnergy = clock.spinEnergy,
+                theme = theme
+            )
         }
     }
 }
 
-private fun resolveHorizontalCenteredIndex(listState: LazyListState, itemCount: Int): Int {
-    if (itemCount <= 0) return 0
-    val layoutInfo = listState.layoutInfo
-    val visibleItems = layoutInfo.visibleItemsInfo
-    if (visibleItems.isEmpty()) return listState.firstVisibleItemIndex.coerceIn(0, itemCount - 1)
-    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
-    val closest = visibleItems.minByOrNull { item ->
-        val itemCenter = item.offset + item.size / 2f
-        abs(itemCenter - viewportCenter)
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SteamBrassPlaqueTile(
+    app: InstalledAppInfo,
+    isFocused: Boolean,
+    isBlocked: Boolean,
+    remainingLockMillis: Long,
+    plaqueAccent: Color,
+    theme: WheelPickerTheme,
+    cascadeIndex: Int,
+    cascadeProgress: () -> Float,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val lampColor = when {
+        isBlocked -> SignalVermilion
+        app.isException -> SafeEmerald
+        app.todayUsageMinutes >= 30 -> WarningAmber
+        else -> plaqueAccent
     }
-    return (closest?.index ?: listState.firstVisibleItemIndex).coerceIn(0, itemCount - 1)
+
+    val plateBrush = if (isBlocked) {
+        Brush.verticalGradient(listOf(SignalVermilionDim.copy(alpha = 0.78f), Color(0xFF1A0F0E)))
+    } else if (isFocused) {
+        Brush.verticalGradient(listOf(Color(0xFF332215), Color(0xFF1A120C)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFF241810).copy(alpha = 0.94f), Color(0xFF140D09).copy(alpha = 0.96f)))
+    }
+
+    val borderColor = when {
+        isBlocked -> SignalVermilion.copy(alpha = 0.68f)
+        isFocused -> plaqueAccent.copy(alpha = 0.92f)
+        else -> Color(0xFF6B4B2A).copy(alpha = 0.62f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .graphicsLayer {
+                val stagger = (cascadeIndex.coerceAtMost(10) * 0.055f)
+                val localT = ((cascadeProgress() - stagger) / (1f - stagger).coerceAtLeast(0.2f)).coerceIn(0f, 1f)
+                cameraDistance = 11f * density
+                rotationX = (1f - localT) * -36f
+                alpha = 0.25f + 0.75f * localT
+            }
+            .clip(RoundedCornerShape(6.dp))
+            .background(plateBrush)
+            .border(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(6.dp)
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .testTag("launcher_wheel_item_${app.packageName}")
+    ) {
+        // Subtle Solari horizontal hinge seam across the plaque center
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color.Black.copy(alpha = 0.42f))
+        )
+
+        // Left glowing Nixie indicator bar
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight(0.60f)
+                .width(3.dp)
+                .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                .background(if (isFocused || isBlocked) lampColor else lampColor.copy(alpha = 0.48f))
+        )
+
+        // Top-right micro corner rivet
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 6.dp, end = 6.dp)
+                .size(3.5.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFB38047).copy(alpha = 0.58f))
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 7.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = app.displayLabel.uppercase(Locale.getDefault()),
+                style = TextStyle(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    letterSpacing = 0.5.sp,
+                    shadow = if (isFocused && !isBlocked) {
+                        Shadow(plaqueAccent.copy(alpha = 0.45f), Offset.Zero, 8f)
+                    } else {
+                        null
+                    }
+                ),
+                color = if (isBlocked) SignalVermilion.copy(alpha = 0.92f) else theme.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (isBlocked) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = SignalVermilion,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Text(
+                            text = GuardDefaults.formatRemainingLock(remainingLockMillis),
+                            style = TextStyle(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = SignalVermilion,
+                            maxLines = 1
+                        )
+                    }
+                } else if (app.shouldShowDailyUsage) {
+                    Text(
+                        text = stringResource(R.string.launcher_usage_minutes, app.todayUsageMinutes),
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (app.todayUsageMinutes >= 30) WarningAmber else theme.textMuted,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("launcher_wheel_usage_${app.packageName}")
+                    )
+                } else if (app.isException) {
+                    Text(
+                        text = stringResource(R.string.apps_badge_exempt),
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = SafeEmerald.copy(alpha = 0.85f),
+                        maxLines = 1
+                    )
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (app.isPinnedFavorite) {
+                        Icon(
+                            imageVector = Icons.Filled.PushPin,
+                            contentDescription = null,
+                            tint = Color(0xFFD99A4E),
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (isFocused) lampColor else lampColor.copy(alpha = 0.32f))
+                    )
+                }
+            }
+        }
+    }
 }

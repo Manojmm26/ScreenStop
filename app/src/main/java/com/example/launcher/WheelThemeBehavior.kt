@@ -86,7 +86,7 @@ fun WheelPickerTheme.behaviorProfile(): WheelBehaviorProfile = when (this) {
         scrubberOnLeft = false,
         detentHaptic = HapticFeedbackConstants.KEYBOARD_TAP,
         settleHaptic = HapticFeedbackConstants.CLOCK_TICK,
-        motionTag = "CELLULAR BIO-HIVE"
+        motionTag = "SYNAPSE BLOOM"
     )
 
     WheelPickerTheme.STEAM_DIESEL -> WheelBehaviorProfile(
@@ -98,7 +98,7 @@ fun WheelPickerTheme.behaviorProfile(): WheelBehaviorProfile = when (this) {
         scrubberOnLeft = false,
         detentHaptic = HapticFeedbackConstants.VIRTUAL_KEY,
         settleHaptic = HapticFeedbackConstants.CONTEXT_CLICK,
-        motionTag = "HORIZONTAL BRASS AXLE"
+        motionTag = "BRASS INDEX BOARD"
     )
 }
 

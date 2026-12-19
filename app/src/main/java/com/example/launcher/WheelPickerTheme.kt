@@ -88,7 +88,7 @@ enum class WheelPickerTheme(
     BIOPUNK_ORGANIC(
         storageKey = "biopunk_organic",
         displayName = "BIOPUNK",
-        subtitle = "CELLULAR BIO-HIVE",
+        subtitle = "SYNAPSE BLOOM",
         backdropRes = R.drawable.img_wheel_biopunk,
         backdropAlpha = 0.58f,
         primaryAccent = Color(0xFF7BFF2E),
@@ -106,7 +106,7 @@ enum class WheelPickerTheme(
     STEAM_DIESEL(
         storageKey = "steam_diesel",
         displayName = "STEAM-DECO",
-        subtitle = "HORIZONTAL BRASS AXLE",
+        subtitle = "BRASS INDEX BOARD",
         backdropRes = R.drawable.img_wheel_diesel,
         backdropAlpha = 0.58f,
         primaryAccent = Color(0xFFFF9422),

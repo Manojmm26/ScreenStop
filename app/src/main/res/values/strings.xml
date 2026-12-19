@@ -30,7 +30,7 @@
     <string name="guard_interval_minutes_long">%1$d min</string>
     <string name="guard_reset_hint">Leave screen locked for %1$s to reset the timer &amp; escalation level</string>
     <string name="guard_cooldown_title">Lock Cool-Down</string>
-    <string name="guard_cooldown_subtitle">Minimum time locked before timer &amp; takeover reset</string>
+    <string name="guard_cooldown_subtitle">Default lock time to reset (prompted apps match time used)</string>
     <string name="guard_cooldown_decrease_cd">Decrease lock cool-down</string>
     <string name="guard_cooldown_increase_cd">Increase lock cool-down</string>
     <string name="guard_escalation_title">Escalating Friction</string>
@@ -132,10 +132,13 @@
     <string name="launcher_mode_hint_holo">Spin drum · Swipe ⇄ mode</string>
     <string name="launcher_mode_hint_grimoire">Spin rune dial · Tap center to invoke</string>
     <string name="launcher_mode_hint_cosmic">Drag 2D starfield · Tap star to lock</string>
-    <string name="launcher_mode_hint_biopunk">Slide over cells to swell · Tap to link</string>
-    <string name="launcher_mode_hint_diesel">Slide brass axle · Crank ratchets</string>
-    <string name="launcher_diesel_prev_cd">Ratchet previous app</string>
-    <string name="launcher_diesel_next_cd">Ratchet next app</string>
+    <string name="launcher_mode_hint_biopunk">Slide spine to bloom · Release on pod</string>
+    <string name="launcher_mode_hint_diesel">Tap brass tab · Swipe ⇄ drawers</string>
+    <string name="launcher_biopunk_release_to_link">RELEASE TO LINK</string>
+    <string name="launcher_diesel_drawer_top">TOP</string>
+    <string name="launcher_diesel_drawer_count">%1$d APPS</string>
+    <string name="launcher_diesel_prev_cd">Previous brass drawer</string>
+    <string name="launcher_diesel_next_cd">Next brass drawer</string>
     <string name="launcher_wheel_prev_theme_cd">Previous wheel theme</string>
     <string name="launcher_wheel_next_theme_cd">Next wheel theme</string>
     <string name="launcher_wheel_count">%1$d / %2$d</string>
@@ -164,7 +167,7 @@
     <string name="takeover_preview_badge">TAKEOVER PREVIEW</string>
     <string name="takeover_escalated_badge">OVERRIDE #%1$d · ESCALATED</string>
     <string name="takeover_lock_tip">Put the phone down — leaving the screen locked for %1$s resets the timer and escalation.</string>
-    <string name="takeover_quick_unlock_warning">Locked for only %1$ds — leave screen locked for %2$s to reset.</string>
+    <string name="takeover_quick_unlock_warning">Locked for only %1$s — leave screen locked for %2$s to reset.</string>
     <string name="takeover_quick_unlock_instant">Unlocked immediately — leave screen locked for %1$s to reset.</string>
     <string name="takeover_challenge_label_single">TYPE THIS WORD TO CONTINUE (ROMAJI)</string>
     <string name="takeover_challenge_label_sentence">TYPE THIS SENTENCE TO CONTINUE (ROMAJI)</string>

@@ -6,10 +6,14 @@ data class ActiveAppSession(
     val packageName: String,
     val appLabel: String,
     val targetSeconds: Int,
-    val elapsedMillis: Long = 0L
+    val elapsedMillis: Long = 0L,
+    val cumulativeUsedMillis: Long = 0L
 ) {
     val elapsedSeconds: Int
         get() = (elapsedMillis / 1_000L).toInt().coerceAtLeast(0)
+
+    val usedSeconds: Int
+        get() = (maxOf(cumulativeUsedMillis, elapsedMillis) / 1_000L).toInt().coerceAtLeast(0)
 
     val isExpired: Boolean
         get() = elapsedSeconds >= targetSeconds
@@ -17,13 +21,15 @@ data class ActiveAppSession(
 
 data class ScreenUnlockEvaluation(
     val didReset: Boolean,
-    val lockedDurationSeconds: Int
+    val lockedDurationSeconds: Int,
+    val requiredCooldownSeconds: Int = GuardDefaults.DEFAULT_LOCK_COOLDOWN_SECONDS
 )
 
 /**
  * Pure-Kotlin monotonic timer and persistent per-app session tracker.
- * Per-app "How Long?" sessions stay alive across brief app switches and reset only after
- * the device remains locked for the configured lock cool-down (or when enforcement stops).
+ * Per-app "How Long?" sessions stay alive across brief app switches and require the device
+ * to remain locked for the full amount of time spent in that app before resetting.
+ * The global continuous usage guard continues to use the configured default lock cool-down.
  */
 class GuardSessionTracker {
 
@@ -65,6 +71,32 @@ class GuardSessionTracker {
     }
 
     /**
+     * Returns the lock cool-down required to reset [sessionPackage] (the time actually used in
+     * that app, uncapped so 15m+ sessions require 15m+ locked) or [defaultCooldownSeconds] for
+     * global usage guard takeovers.
+     */
+    fun getRequiredCooldownSeconds(
+        sessionPackage: String?,
+        defaultCooldownSeconds: Int
+    ): Int = synchronized(lock) {
+        val safeDefault = clampDefaultCooldown(defaultCooldownSeconds)
+        if (sessionPackage.isNullOrBlank()) return@synchronized safeDefault
+        val session = perAppSessions[sessionPackage] ?: return@synchronized safeDefault
+        if (session.usedSeconds > 0) session.usedSeconds else safeDefault
+    }
+
+    /**
+     * Returns the longest active lock cool-down currently pending across global usage and any
+     * prompted app sessions, or 0 if nothing needs cooling down.
+     */
+    fun getMaxPendingCooldownSeconds(defaultCooldownSeconds: Int): Int = synchronized(lock) {
+        val safeDefault = clampDefaultCooldown(defaultCooldownSeconds)
+        val globalPending = if (globalElapsedMillis > 0L || consecutiveOverrides > 0) safeDefault else 0
+        val sessionPending = perAppSessions.values.maxOfOrNull { it.usedSeconds } ?: 0
+        maxOf(globalPending, sessionPending)
+    }
+
+    /**
      * Records when the screen entered a locked/off state without wiping timers immediately.
      * Idempotent if already marked locked so repeated lock broadcasts don't reset the start time.
      */
@@ -77,12 +109,16 @@ class GuardSessionTracker {
 
     /**
      * Evaluates how long the screen remained locked once unlocked.
-     * Resets elapsed time, escalation, and per-app sessions ONLY if the full cool-down elapsed;
-     * otherwise keeps all session progress intact to defeat quick lock/unlock bypasses.
+     * - Each prompted per-app session resets ONLY once the screen stayed locked for at least the
+     *   time actually spent in that app (`session.usedSeconds`), with no artificial 10m cap.
+     * - The global continuous usage guard resets once locked for [requiredCooldownSeconds] (default).
+     * - Escalation (`consecutiveOverrides`) clears only once the global cool-down passed and no
+     *   prompted app session remains active.
      */
     fun evaluateScreenUnlocked(
         nowElapsedRealtimeMs: Long,
-        requiredCooldownSeconds: Int
+        requiredCooldownSeconds: Int,
+        suspendedSessionPackage: String? = null
     ): ScreenUnlockEvaluation? = synchronized(lock) {
         val lockedAt = screenLockedAtElapsedRealtimeMs ?: return@synchronized null
         screenLockedAtElapsedRealtimeMs = null
@@ -90,20 +126,49 @@ class GuardSessionTracker {
 
         val lockedMillis = (nowElapsedRealtimeMs - lockedAt).coerceAtLeast(0L)
         val lockedSeconds = (lockedMillis / 1_000L).toInt()
-        val requiredMillis = requiredCooldownSeconds
-            .coerceIn(
-                GuardDefaults.MIN_LOCK_COOLDOWN_SECONDS,
-                GuardDefaults.MAX_LOCK_COOLDOWN_SECONDS
-            ) * 1_000L
+        val defaultCooldownSec = clampDefaultCooldown(requiredCooldownSeconds)
+        val defaultRequiredMillis = defaultCooldownSec * 1_000L
 
-        if (lockedMillis >= requiredMillis) {
-            globalElapsedMillis = 0L
-            consecutiveOverrides = 0
-            perAppSessions.clear()
-            ScreenUnlockEvaluation(didReset = true, lockedDurationSeconds = lockedSeconds)
-        } else {
-            ScreenUnlockEvaluation(didReset = false, lockedDurationSeconds = lockedSeconds)
+        // Remember the suspended session's required cool-down before clearing eligible sessions.
+        val suspendedSessionCooldownSec = suspendedSessionPackage
+            ?.let { perAppSessions[it] }
+            ?.usedSeconds
+            ?.takeIf { it > 0 }
+
+        // Evaluate each per-app session independently against the time spent inside that app.
+        val iterator = perAppSessions.entries.iterator()
+        while (iterator.hasNext()) {
+            val session = iterator.next().value
+            val sessionRequiredMillis = maxOf(session.cumulativeUsedMillis, session.elapsedMillis)
+            if (lockedMillis >= sessionRequiredMillis) {
+                iterator.remove()
+            }
         }
+
+        val globalDidReset = lockedMillis >= defaultRequiredMillis
+        if (globalDidReset) {
+            globalElapsedMillis = 0L
+            if (perAppSessions.isEmpty()) {
+                consecutiveOverrides = 0
+            }
+        }
+
+        val targetDidReset = if (!suspendedSessionPackage.isNullOrBlank()) {
+            suspendedSessionPackage !in perAppSessions
+        } else {
+            globalDidReset
+        }
+        val reportedCooldownSec = if (!suspendedSessionPackage.isNullOrBlank()) {
+            suspendedSessionCooldownSec ?: defaultCooldownSec
+        } else {
+            defaultCooldownSec
+        }
+
+        ScreenUnlockEvaluation(
+            didReset = targetDidReset,
+            lockedDurationSeconds = lockedSeconds,
+            requiredCooldownSeconds = reportedCooldownSec
+        )
     }
 
     fun startOrReplaceSession(
@@ -115,7 +180,8 @@ class GuardSessionTracker {
             packageName = packageName,
             appLabel = appLabel,
             targetSeconds = targetSeconds.coerceAtLeast(GuardDefaults.MIN_ESCALATED_INTERVAL_SECONDS),
-            elapsedMillis = 0L
+            elapsedMillis = 0L,
+            cumulativeUsedMillis = 0L
         )
         perAppSessions[packageName] = session
         session
@@ -123,7 +189,11 @@ class GuardSessionTracker {
 
     fun advanceSession(packageName: String, deltaMillis: Long): ActiveAppSession? = synchronized(lock) {
         val current = perAppSessions[packageName] ?: return@synchronized null
-        val updated = current.copy(elapsedMillis = current.elapsedMillis + deltaMillis.coerceAtLeast(0L))
+        val step = deltaMillis.coerceAtLeast(0L)
+        val updated = current.copy(
+            elapsedMillis = current.elapsedMillis + step,
+            cumulativeUsedMillis = maxOf(current.cumulativeUsedMillis, current.elapsedMillis) + step
+        )
         perAppSessions[packageName] = updated
         updated
     }
@@ -135,8 +205,9 @@ class GuardSessionTracker {
 
     /**
      * Called when the user confirms a Takeover challenge word to keep using their phone.
-     * Increments consecutive overrides (if escalating friction is enabled) and arms the next
-     * escalated target for either the active per-app session or the global timer.
+     * Increments consecutive overrides (if escalating friction is enabled), carries forward
+     * cumulative time used in the prompted app so its reset cool-down reflects total unbroken
+     * usage, and arms the next escalated target.
      */
     fun recordTakeoverOverride(
         forSessionPackage: String?,
@@ -153,11 +224,14 @@ class GuardSessionTracker {
             escalatingEnabled = escalatingEnabled
         )
         if (!forSessionPackage.isNullOrBlank()) {
+            val previous = perAppSessions[forSessionPackage]
+            val carriedUsedMillis = previous?.let { maxOf(it.cumulativeUsedMillis, it.elapsedMillis) } ?: 0L
             perAppSessions[forSessionPackage] = ActiveAppSession(
                 packageName = forSessionPackage,
-                appLabel = forSessionLabel ?: forSessionPackage,
+                appLabel = forSessionLabel ?: previous?.appLabel ?: forSessionPackage,
                 targetSeconds = nextTargetSeconds,
-                elapsedMillis = 0L
+                elapsedMillis = 0L,
+                cumulativeUsedMillis = carriedUsedMillis
             )
         } else {
             globalElapsedMillis = 0L
@@ -171,4 +245,9 @@ class GuardSessionTracker {
         lastTickElapsedRealtimeMs = null
         screenLockedAtElapsedRealtimeMs = null
     }
+
+    private fun clampDefaultCooldown(seconds: Int): Int = seconds.coerceIn(
+        GuardDefaults.MIN_LOCK_COOLDOWN_SECONDS,
+        GuardDefaults.MAX_LOCK_COOLDOWN_SECONDS
+    )
 }

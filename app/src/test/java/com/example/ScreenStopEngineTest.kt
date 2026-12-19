@@ -339,16 +339,32 @@ class ScreenStopEngineTest {
         assertEquals(1, tracker.getConsecutiveOverrides())
         assertEquals(120, tracker.getSession(xPkg)!!.elapsedSeconds)
 
-        // Lock again at t = 200_000ms and stay locked for full 60s -> MUST reset completely!
+        // Lock again at t = 200_000ms and stay locked for full 60s default -> global resets,
+        // while X (used for 120s) MUST stay alive until 120s locked!
         tracker.markScreenLocked(200_000L)
-        val fullCooldownUnlock = tracker.evaluateScreenUnlocked(
+        val defaultCooldownUnlock = tracker.evaluateScreenUnlocked(
             nowElapsedRealtimeMs = 260_000L,
             requiredCooldownSeconds = 60
         )
-        assertNotNull(fullCooldownUnlock)
-        assertTrue(fullCooldownUnlock!!.didReset)
-        assertEquals(60, fullCooldownUnlock.lockedDurationSeconds)
+        assertNotNull(defaultCooldownUnlock)
+        assertTrue(defaultCooldownUnlock!!.didReset)
+        assertEquals(60, defaultCooldownUnlock.lockedDurationSeconds)
+        assertEquals(60, defaultCooldownUnlock.requiredCooldownSeconds)
         assertEquals(0, tracker.getGlobalElapsedSeconds())
+        assertEquals(1, tracker.getConsecutiveOverrides())
+        assertNotNull(tracker.getSession(xPkg))
+        assertEquals(120, tracker.getRequiredCooldownSeconds(xPkg, defaultCooldownSeconds = 60))
+
+        // Lock again for the full 120s X was used -> X and escalation both reset completely!
+        tracker.markScreenLocked(300_000L)
+        val fullSessionCooldownUnlock = tracker.evaluateScreenUnlocked(
+            nowElapsedRealtimeMs = 420_000L,
+            requiredCooldownSeconds = 60,
+            suspendedSessionPackage = xPkg
+        )
+        assertNotNull(fullSessionCooldownUnlock)
+        assertTrue(fullSessionCooldownUnlock!!.didReset)
+        assertEquals(120, fullSessionCooldownUnlock.requiredCooldownSeconds)
         assertEquals(0, tracker.getConsecutiveOverrides())
         assertNull(tracker.getSession(xPkg))
 
@@ -357,6 +373,68 @@ class ScreenStopEngineTest {
         assertEquals("60s", com.example.data.GuardDefaults.formatCooldownShort(60))
         assertEquals("2m", com.example.data.GuardDefaults.formatCooldownShort(120))
         assertEquals("2m 15s", com.example.data.GuardDefaults.formatCooldownShort(135))
+    }
+
+    @Test
+    fun promptedAppSessionCooldown_matchesTimeUsedAndKeepsDefaultForGlobal() {
+        val tracker = GuardSessionTracker()
+        val defaultCooldown = 60
+        val youtubePkg = "com.google.android.youtube"
+
+        // 15m (900s) prompted session exceeds global MAX_LOCK_COOLDOWN_SECONDS (600s), so it must NOT be capped
+        tracker.startOrReplaceSession(xPkg, "X", targetSeconds = 900)
+        tracker.advanceSession(xPkg, 900_000L)
+        assertEquals(900, tracker.getRequiredCooldownSeconds(xPkg, defaultCooldown))
+        assertEquals(defaultCooldown, tracker.getRequiredCooldownSeconds(null, defaultCooldown))
+
+        // Locking for 1 min (default) or even 10 min must NOT reset a completed 15m app session
+        tracker.markScreenLocked(0L)
+        val oneMinUnlock = tracker.evaluateScreenUnlocked(
+            nowElapsedRealtimeMs = 60_000L,
+            requiredCooldownSeconds = defaultCooldown,
+            suspendedSessionPackage = xPkg
+        )!!
+        assertFalse(oneMinUnlock.didReset)
+        assertEquals(900, oneMinUnlock.requiredCooldownSeconds)
+        assertEquals(900, tracker.getSession(xPkg)!!.usedSeconds)
+
+        // Locking for the full 15 min clears the session completely
+        tracker.markScreenLocked(100_000L)
+        val fullFifteenMinUnlock = tracker.evaluateScreenUnlocked(
+            nowElapsedRealtimeMs = 1_000_000L,
+            requiredCooldownSeconds = defaultCooldown,
+            suspendedSessionPackage = xPkg
+        )!!
+        assertTrue(fullFifteenMinUnlock.didReset)
+        assertNull(tracker.getSession(xPkg))
+
+        // Partial usage (3 min out of 10 min) requires 3 min locked, not 1 min default
+        tracker.startOrReplaceSession(youtubePkg, "YouTube", targetSeconds = 600)
+        tracker.advanceSession(youtubePkg, 180_000L)
+        tracker.markScreenLocked(0L)
+        val shortUnlock = tracker.evaluateScreenUnlocked(60_000L, defaultCooldown, youtubePkg)!!
+        assertFalse(shortUnlock.didReset)
+        assertEquals(180, shortUnlock.requiredCooldownSeconds)
+
+        // Overriding a completed session carries forward cumulative time used (3m + 2m = 5m)
+        tracker.recordTakeoverOverride(
+            forSessionPackage = youtubePkg,
+            forSessionLabel = "YouTube",
+            baseIntervalMinutes = 3,
+            escalatingEnabled = true
+        )
+        tracker.advanceSession(youtubePkg, 120_000L)
+        assertEquals(300, tracker.getRequiredCooldownSeconds(youtubePkg, defaultCooldown))
+        assertEquals(300, tracker.getMaxPendingCooldownSeconds(defaultCooldown))
+
+        // A 4-minute lock is still short of 5 minutes used
+        tracker.markScreenLocked(200_000L)
+        assertFalse(tracker.evaluateScreenUnlocked(440_000L, defaultCooldown, youtubePkg)!!.didReset)
+
+        // A 5-minute lock clears the cumulative session
+        tracker.markScreenLocked(500_000L)
+        assertTrue(tracker.evaluateScreenUnlocked(800_000L, defaultCooldown, youtubePkg)!!.didReset)
+        assertNull(tracker.getSession(youtubePkg))
     }
 
     @Test
@@ -483,18 +561,79 @@ class ScreenStopEngineTest {
             com.example.launcher.findNearestCosmicStarIndex(coords, target.xDp + 2f, target.yDp - 2f)
         )
 
-        // 3. Biopunk cellular petri dish partitions apps into balanced non-empty clusters with A-Z labels
-        val sampleApps = ('A'..'Z').map { ch ->
-            InstalledAppInfo(packageName = "pkg.$ch", label = "${ch}pp")
-        }
-        val clusters = com.example.launcher.partitionBiopunkClusters(sampleApps, maxCellsPerDish = 9)
-        assertEquals(3, clusters.size)
-        assertEquals(0, clusters.first().startIndex)
-        assertEquals(26, clusters.last().endExclusive)
-        assertTrue(clusters.all { (it.endExclusive - it.startIndex) in 1..9 })
-        assertTrue(clusters.first().label.startsWith("A"))
-        assertTrue(clusters.last().label.endsWith("Z"))
-        assertEquals(1, com.example.launcher.findBiopunkClusterIndexForApp(clusters, clusters[1].startIndex))
+        // 3. Biopunk Synapse Bloom groups apps by A-Z spine vertebra, layouts non-overlapping pods, and snaps nearest pod
+        val sampleApps = listOf(
+            InstalledAppInfo(packageName = "pkg.a1", label = "Alarm"),
+            InstalledAppInfo(packageName = "pkg.a2", label = "Atlas"),
+            InstalledAppInfo(packageName = "pkg.m1", label = "Mail"),
+            InstalledAppInfo(packageName = "pkg.m2", label = "Maps"),
+            InstalledAppInfo(packageName = "pkg.m3", label = "Music"),
+            InstalledAppInfo(packageName = "pkg.s1", label = "Spotify"),
+            InstalledAppInfo(packageName = "pkg.s2", label = "Signal"),
+            InstalledAppInfo(packageName = "pkg.g1", label = "Google Maps"),
+            InstalledAppInfo(packageName = "pkg.z1", label = "Zoom")
+        )
+        val letterGroups = com.example.launcher.buildBiopunkLetterGroups(sampleApps)
+        assertEquals(listOf('A', 'M', 'S', 'G', 'Z'), letterGroups.map { it.letter })
+        assertEquals(listOf(2, 3, 4), letterGroups[1].globalIndices)
+        assertEquals(1, com.example.launcher.findBiopunkLetterGroupIndex(letterGroups, globalAppIndex = 3))
+
+        val bloomCenters = com.example.launcher.computeSynapseBloomPositions(
+            count = 5,
+            chamberWidthPx = 600f,
+            chamberHeightPx = 800f
+        )
+        assertEquals(5, bloomCenters.size)
+        assertTrue(bloomCenters.all { it.x in 0f..600f && it.y in 0f..800f })
+        assertEquals(5, bloomCenters.toSet().size)
+        assertEquals(
+            2,
+            com.example.launcher.findClosestBloomPod(
+                touchPos = androidx.compose.ui.geometry.Offset(bloomCenters[2].x + 6f, bloomCenters[2].y - 5f),
+                podCenters = bloomCenters,
+                maxSnapRadiusPx = 80f
+            )
+        )
+        assertEquals(
+            -1,
+            com.example.launcher.findClosestBloomPod(
+                touchPos = androidx.compose.ui.geometry.Offset(10_000f, 10_000f),
+                podCenters = bloomCenters,
+                maxSnapRadiusPx = 80f
+            )
+        )
+
+        // 4. Steam-Deco Brass Index Board builds TOP (pinned + used today) and balanced A-Z drawers
+        val usageApps = listOf(
+            InstalledAppInfo(packageName = "pkg.a1", label = "Alarm", todayUsageMinutes = 12),
+            InstalledAppInfo(packageName = "pkg.a2", label = "Atlas"),
+            InstalledAppInfo(packageName = "pkg.g1", label = "Google Maps", todayUsageMinutes = 40),
+            InstalledAppInfo(packageName = "pkg.m1", label = "Mail", isPinnedFavorite = true),
+            InstalledAppInfo(packageName = "pkg.m2", label = "Maps"),
+            InstalledAppInfo(packageName = "pkg.m3", label = "Music"),
+            InstalledAppInfo(packageName = "pkg.s1", label = "Spotify", todayUsageMinutes = 25),
+            InstalledAppInfo(packageName = "pkg.s2", label = "Signal"),
+            InstalledAppInfo(packageName = "pkg.z1", label = "Zoom")
+        )
+        val drawers = com.example.launcher.buildSteamIndexDrawers(usageApps, maxAlphaDrawers = 4)
+        assertTrue(drawers.first().isPriorityDrawer)
+        // Pinned Mail comes first, then sorted by usage desc: Google Maps (40), Spotify (25), Alarm (12)
+        assertEquals(listOf(3, 2, 6, 0), drawers.first().appIndices)
+        val alphaDrawers = drawers.drop(1)
+        assertTrue(alphaDrawers.isNotEmpty())
+        assertEquals(
+            usageApps.indices.toSet(),
+            alphaDrawers.flatMap { it.appIndices }.toSet()
+        )
+        // Switching focus lookup prefers the alphabetical drawer over TOP
+        val spotifyDrawerIdx = com.example.launcher.findSteamDrawerIndexForApp(drawers, globalAppIndex = 6)
+        assertFalse(drawers[spotifyDrawerIdx].isPriorityDrawer)
+        assertTrue(6 in drawers[spotifyDrawerIdx].appIndices)
+
+        // When nothing is pinned or used today, TOP drawer is omitted cleanly
+        val noUsageDrawers = com.example.launcher.buildSteamIndexDrawers(sampleApps, maxAlphaDrawers = 4)
+        assertTrue(noUsageDrawers.none { it.isPriorityDrawer })
+        assertEquals(sampleApps.indices.toSet(), noUsageDrawers.flatMap { it.appIndices }.toSet())
     }
 
     @Test

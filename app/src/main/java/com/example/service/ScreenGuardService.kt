@@ -275,9 +275,11 @@ class ScreenGuardService : Service() {
 
     private fun handleScreenUnlocked() {
         val nowElapsedMs = SystemClock.elapsedRealtime()
+        val pending = suspendedTakeover
         val evaluation = sessionTracker.evaluateScreenUnlocked(
             nowElapsedRealtimeMs = nowElapsedMs,
-            requiredCooldownSeconds = latestSettings.lockCooldownSeconds
+            requiredCooldownSeconds = latestSettings.lockCooldownSeconds,
+            suspendedSessionPackage = pending?.sessionPackage
         )
 
         if (evaluation == null) {
@@ -307,7 +309,7 @@ class ScreenGuardService : Service() {
                     status = currentStatus,
                     elapsedSeconds = 0,
                     targetSeconds = latestSettings.intervalMinutes * 60,
-                    consecutiveOverrides = 0,
+                    consecutiveOverrides = sessionTracker.getConsecutiveOverrides(),
                     currentForegroundPackage = null,
                     activeSessionPackage = null,
                     activeSessionLabel = null,
@@ -319,7 +321,6 @@ class ScreenGuardService : Service() {
         }
 
         // Unlocked BEFORE the required lock cool-down elapsed: keep progress and snap Takeover back!
-        val pending = suspendedTakeover
         suspendedTakeover = null
         recentAbandonedTakeover = null
 
@@ -670,13 +671,17 @@ class ScreenGuardService : Service() {
         }
 
         val overrides = sessionTracker.getConsecutiveOverrides()
+        val requiredCooldownSec = sessionTracker.getRequiredCooldownSeconds(
+            sessionPackage = sessionPackage,
+            defaultCooldownSeconds = latestSettings.lockCooldownSeconds
+        )
         val session = GuardRuntimeState.createSession(
             messages = latestSettings.reminderMessages,
             consecutiveOverrides = overrides,
             escalatingEnabled = latestSettings.escalatingFrictionEnabled,
             appLabel = appLabel,
             isPreview = isPreview,
-            requiredCooldownSeconds = latestSettings.lockCooldownSeconds,
+            requiredCooldownSeconds = requiredCooldownSec,
             quickUnlockLockedSeconds = quickUnlockLockedSeconds
         )
 
@@ -926,10 +931,18 @@ class ScreenGuardService : Service() {
             currentStatus == GuardStatus.SCREEN_OFF && deepWorkActive ->
                 getString(R.string.notif_text_deep_work, deepWorkRemaining)
             currentStatus == GuardStatus.SCREEN_OFF -> {
-                if (suspendedTakeover != null || elapsedSeconds > 0 || sessionTracker.getConsecutiveOverrides() > 0) {
+                val requiredCooldown = if (suspendedTakeover != null) {
+                    sessionTracker.getRequiredCooldownSeconds(
+                        sessionPackage = suspendedTakeover?.sessionPackage,
+                        defaultCooldownSeconds = settings.lockCooldownSeconds
+                    )
+                } else {
+                    sessionTracker.getMaxPendingCooldownSeconds(settings.lockCooldownSeconds)
+                }
+                if (requiredCooldown > 0) {
                     getString(
                         R.string.notif_text_screen_off_cooldown,
-                        GuardDefaults.formatCooldownShort(settings.lockCooldownSeconds)
+                        GuardDefaults.formatCooldownShort(requiredCooldown)
                     )
                 } else {
                     getString(R.string.notif_text_screen_off)

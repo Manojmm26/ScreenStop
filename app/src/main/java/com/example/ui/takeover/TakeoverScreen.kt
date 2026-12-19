@@ -248,7 +248,7 @@ fun TakeoverScreen(
                                 } else {
                                     stringResource(
                                         R.string.takeover_quick_unlock_warning,
-                                        quickUnlockSecs,
+                                        GuardDefaults.formatCooldownShort(quickUnlockSecs),
                                         cooldownLabel
                                     )
                                 },
