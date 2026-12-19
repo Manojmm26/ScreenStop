@@ -92,9 +92,9 @@ fun WheelThemeBackdropArtwork(
                         .background(
                             Brush.horizontalGradient(
                                 0.00f to Color.Transparent,
-                                0.16f to ObsidianCanvas.copy(alpha = 0.42f),
-                                0.50f to ObsidianCanvas.copy(alpha = 0.72f),
-                                0.84f to ObsidianCanvas.copy(alpha = 0.42f),
+                                0.14f to ObsidianCanvas.copy(alpha = 0.58f),
+                                0.50f to ObsidianCanvas.copy(alpha = 0.86f),
+                                0.86f to ObsidianCanvas.copy(alpha = 0.58f),
                                 1.00f to Color.Transparent
                             )
                         )
@@ -105,10 +105,10 @@ fun WheelThemeBackdropArtwork(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.00f to ObsidianCanvas.copy(alpha = 0.92f),
-                                0.14f to Color.Transparent,
-                                0.86f to Color.Transparent,
-                                1.00f to ObsidianCanvas.copy(alpha = 0.92f)
+                                0.00f to ObsidianCanvas.copy(alpha = 0.96f),
+                                0.16f to Color.Transparent,
+                                0.84f to Color.Transparent,
+                                1.00f to ObsidianCanvas.copy(alpha = 0.96f)
                             )
                         )
                 )
@@ -146,9 +146,9 @@ fun WheelThemeSwitcherBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Surface(
-                color = CarbonSurface.copy(alpha = 0.9f),
+                color = ObsidianCanvas.copy(alpha = 0.86f),
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.30f)),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("launcher_wheel_theme_switcher")
@@ -309,11 +309,11 @@ fun WheelThemeSwitcherBar(
                     ) {
                         Box(
                             modifier = Modifier
-                                .height(6.dp)
+                                .height(5.dp)
                                 .width(pillWidth)
                                 .clip(CircleShape)
                                 .background(
-                                    if (selected) option.primaryAccent else option.primaryAccent.copy(alpha = 0.32f)
+                                    if (selected) option.primaryAccent else option.primaryAccent.copy(alpha = 0.22f)
                                 )
                         )
                     }

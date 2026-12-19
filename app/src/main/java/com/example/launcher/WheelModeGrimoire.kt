@@ -371,44 +371,48 @@ fun GrimoireRotaryAstrolabeMode(
                 val rotRad = -(vIdx * slotAngleRad)
                 val bandW = if (compactMode) 22.dp.toPx() else 32.dp.toPx()
 
-                // Carved obsidian circular rune track
+                // Carved obsidian circular rune track (matte volcanic slate + etched hairline rings)
                 drawCircle(
-                    color = Color(0xFF120804).copy(alpha = 0.78f),
+                    color = Color(0xFF0A0605).copy(alpha = 0.88f),
                     radius = r + bandW * 0.45f,
                     center = Offset(cx, cy),
                     style = Stroke(width = bandW)
                 )
                 drawCircle(
-                    color = ember.copy(alpha = (0.34f + clock.spinEnergy * 0.38f).coerceAtMost(0.78f)),
+                    color = ember.copy(alpha = (0.20f + clock.spinEnergy * 0.34f).coerceAtMost(0.64f)),
                     radius = r + bandW * 0.95f,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 4.5.dp.toPx()),
+                    style = Stroke(width = 3.5.dp.toPx()),
                     blendMode = BlendMode.Plus
                 )
                 drawCircle(
-                    color = gold.copy(alpha = 0.74f),
+                    color = gold.copy(alpha = 0.66f),
                     radius = r + bandW * 0.95f,
                     center = Offset(cx, cy),
-                    style = Stroke(width = 1.4.dp.toPx())
+                    style = Stroke(width = 1.1.dp.toPx())
                 )
                 drawCircle(
-                    color = gold.copy(alpha = 0.55f),
+                    color = gold.copy(alpha = 0.44f),
                     radius = (r - bandW * 0.48f).coerceAtLeast(16.dp.toPx()),
                     center = Offset(cx, cy),
-                    style = Stroke(width = 1.2.dp.toPx())
+                    style = Stroke(width = 1.0.dp.toPx())
                 )
 
-                // Rotating compass rune spokes synced live to thumb rotation angle
-                val spokeCount = 16
+                // Hairline compass ticks synced live to thumb rotation angle
+                val spokeCount = 24
                 val innerR = (r - bandW * 0.48f).coerceAtLeast(14.dp.toPx())
-                val outerR = innerR + 9.dp.toPx()
+                val outerR = innerR + 7.5.dp.toPx()
                 for (i in 0 until spokeCount) {
                     val a = rotRad + i * (2f * PI.toFloat() / spokeCount)
+                    val major = i % 3 == 0
                     drawLine(
-                        color = if (i % 2 == 0) gold.copy(alpha = 0.76f) else ember.copy(alpha = 0.48f),
+                        color = if (major) gold.copy(alpha = 0.68f) else ember.copy(alpha = 0.32f),
                         start = Offset(cx + cos(a) * innerR, cy + sin(a) * innerR),
-                        end = Offset(cx + cos(a) * outerR, cy + sin(a) * outerR),
-                        strokeWidth = if (i % 2 == 0) 2.dp.toPx() else 1.2.dp.toPx(),
+                        end = Offset(
+                            cx + cos(a) * (if (major) outerR else innerR + 4.5.dp.toPx()),
+                            cy + sin(a) * (if (major) outerR else innerR + 4.5.dp.toPx())
+                        ),
+                        strokeWidth = if (major) 1.4.dp.toPx() else 0.9.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }

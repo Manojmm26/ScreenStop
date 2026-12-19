@@ -106,26 +106,26 @@ fun HoloCyberDrumRow(
                     fontSize = 10.sp,
                     fontFeatureSettings = "tnum"
                 ),
-                color = if (isCentered) itemGlow else theme.textMuted.copy(alpha = 0.65f)
+                color = if (isCentered) itemGlow else theme.textMuted.copy(alpha = 0.42f)
             )
             Text(
                 text = app.displayLabel,
                 style = TextStyle(
                     fontFamily = theme.fontFamily,
                     fontWeight = if (isCentered) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = if (isCentered) 23.sp else 19.sp,
+                    fontSize = if (isCentered) 24.sp else 19.sp,
                     letterSpacing = if (isCentered) theme.focusedLetterSpacing else theme.unfocusedLetterSpacing,
                     shadow = Shadow(
-                        color = itemGlow.copy(alpha = if (isCentered) 0.85f else 0.28f),
+                        color = itemGlow.copy(alpha = if (isCentered) 0.62f else 0.14f),
                         offset = Offset.Zero,
-                        blurRadius = if (isCentered) 22f else 8f
+                        blurRadius = if (isCentered) 18f else 6f
                     )
                 ),
                 color = when {
                     isBlocked -> if (isCentered) SignalVermilion else ZincMuted
                     app.isHiddenInLauncher -> ZincSecondary
                     isCentered -> theme.textPrimary
-                    else -> theme.textSecondary.copy(alpha = 0.86f)
+                    else -> theme.textSecondary.copy(alpha = 0.72f)
                 },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -282,12 +282,12 @@ fun WheelThemeLaunchDock(
             onClick = { onLaunchApp(focusedApp) },
             shape = buttonShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = if (isBlocked) SignalVermilionDim else activeAccent.copy(alpha = 0.16f),
+                containerColor = if (isBlocked) SignalVermilionDim.copy(alpha = 0.85f) else activeAccent.copy(alpha = 0.10f),
                 contentColor = if (isBlocked) SignalVermilion else theme.textPrimary
             ),
             border = BorderStroke(
-                width = if (theme == WheelPickerTheme.STEAM_DIESEL) 1.6.dp else 1.2.dp,
-                color = if (isBlocked) SignalVermilion.copy(alpha = 0.65f) else activeAccent.copy(alpha = 0.85f)
+                width = if (theme == WheelPickerTheme.STEAM_DIESEL) 1.5.dp else 1.1.dp,
+                color = if (isBlocked) SignalVermilion.copy(alpha = 0.65f) else activeAccent.copy(alpha = 0.82f)
             ),
             modifier = Modifier
                 .weight(1f)

@@ -711,23 +711,23 @@ private fun SteamBrassPlaqueTile(
     }
 
     val plateBrush = if (isBlocked) {
-        Brush.verticalGradient(listOf(SignalVermilionDim.copy(alpha = 0.78f), Color(0xFF1A0F0E)))
+        Brush.verticalGradient(listOf(SignalVermilionDim.copy(alpha = 0.65f), Color(0xFF140B0A)))
     } else if (isFocused) {
-        Brush.verticalGradient(listOf(Color(0xFF332215), Color(0xFF1A120C)))
+        Brush.verticalGradient(listOf(Color(0xFF281B11), Color(0xFF120C08)))
     } else {
-        Brush.verticalGradient(listOf(Color(0xFF241810).copy(alpha = 0.94f), Color(0xFF140D09).copy(alpha = 0.96f)))
+        Brush.verticalGradient(listOf(Color(0xFF18120E).copy(alpha = 0.96f), Color(0xFF0E0A07).copy(alpha = 0.98f)))
     }
 
     val borderColor = when {
-        isBlocked -> SignalVermilion.copy(alpha = 0.68f)
+        isBlocked -> SignalVermilion.copy(alpha = 0.58f)
         isFocused -> plaqueAccent.copy(alpha = 0.92f)
-        else -> Color(0xFF6B4B2A).copy(alpha = 0.62f)
+        else -> Color(0xFF5A4024).copy(alpha = 0.58f)
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(66.dp)
             .graphicsLayer {
                 val stagger = (cascadeIndex.coerceAtMost(10) * 0.055f)
                 val localT = ((cascadeProgress() - stagger) / (1f - stagger).coerceAtLeast(0.2f)).coerceIn(0f, 1f)
@@ -738,7 +738,7 @@ private fun SteamBrassPlaqueTile(
             .clip(RoundedCornerShape(6.dp))
             .background(plateBrush)
             .border(
-                width = if (isFocused) 1.5.dp else 1.dp,
+                width = if (isFocused) 1.4.dp else 1.dp,
                 color = borderColor,
                 shape = RoundedCornerShape(6.dp)
             )
@@ -748,136 +748,177 @@ private fun SteamBrassPlaqueTile(
             )
             .testTag("launcher_wheel_item_${app.packageName}")
     ) {
-        // Subtle Solari horizontal hinge seam across the plaque center
+        // Subtle Solari horizontal hinge seam across plaque center
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(Color.Black.copy(alpha = 0.42f))
+                .background(Color.Black.copy(alpha = 0.58f))
         )
 
-        // Left glowing Nixie indicator bar
+        // Left glowing Nixie indicator bar + hinge cap
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .fillMaxHeight(0.60f)
+                .fillMaxHeight(0.36f)
                 .width(3.dp)
                 .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
-                .background(if (isFocused || isBlocked) lampColor else lampColor.copy(alpha = 0.48f))
+                .background(if (isFocused || isBlocked) lampColor else lampColor.copy(alpha = 0.52f))
         )
 
-        // Top-right micro corner rivet
+        // Right subtle bronze hinge bracket tick
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight(0.22f)
+                .width(2.5.dp)
+                .clip(RoundedCornerShape(topStart = 2.dp, bottomStart = 2.dp))
+                .background(Color(0xFF7D5A34).copy(alpha = 0.55f))
+        )
+
+        // 4 subtle Art-Deco corner rivets
+        val rivetColor = Color(0xFFB38047).copy(alpha = 0.46f)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = 5.dp, start = 5.dp)
+                .size(3.dp)
+                .clip(CircleShape)
+                .background(rivetColor)
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(top = 6.dp, end = 6.dp)
-                .size(3.5.dp)
+                .padding(top = 5.dp, end = 5.dp)
+                .size(3.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFB38047).copy(alpha = 0.58f))
+                .background(rivetColor)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = 5.dp, start = 5.dp)
+                .size(3.dp)
+                .clip(CircleShape)
+                .background(rivetColor)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 5.dp, end = 5.dp)
+                .size(3.dp)
+                .clip(CircleShape)
+                .background(rivetColor)
         )
 
-        Column(
+        // Centered uppercase monospace Solari title
+        Text(
+            text = app.displayLabel.uppercase(Locale.getDefault()),
+            style = TextStyle(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 13.sp,
+                letterSpacing = 0.6.sp,
+                shadow = if (isFocused && !isBlocked) {
+                    Shadow(plaqueAccent.copy(alpha = 0.45f), Offset.Zero, 8f)
+                } else {
+                    null
+                }
+            ),
+            color = when {
+                isBlocked -> SignalVermilion.copy(alpha = 0.90f)
+                isFocused -> plaqueAccent
+                else -> theme.textPrimary.copy(alpha = 0.92f)
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 7.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = app.displayLabel.uppercase(Locale.getDefault()),
-                style = TextStyle(
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
-                    letterSpacing = 0.5.sp,
-                    shadow = if (isFocused && !isBlocked) {
-                        Shadow(plaqueAccent.copy(alpha = 0.45f), Offset.Zero, 8f)
-                    } else {
-                        null
-                    }
-                ),
-                color = if (isBlocked) SignalVermilion.copy(alpha = 0.92f) else theme.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+                .align(Alignment.Center)
+                .padding(horizontal = 14.dp)
+        )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        // Calm top-right vermilion lock pill when blocked
+        if (isBlocked) {
+            Surface(
+                color = SignalVermilion.copy(alpha = 0.85f),
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 5.dp, end = 12.dp)
             ) {
-                if (isBlocked) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = SignalVermilion,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Text(
-                            text = GuardDefaults.formatRemainingLock(remainingLockMillis),
-                            style = TextStyle(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 10.sp,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = SignalVermilion,
-                            maxLines = 1
-                        )
-                    }
-                } else if (app.shouldShowDailyUsage) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(8.5.dp)
+                    )
                     Text(
-                        text = stringResource(R.string.launcher_usage_minutes, app.todayUsageMinutes),
+                        text = GuardDefaults.formatRemainingLock(remainingLockMillis),
                         style = TextStyle(
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 8.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = if (app.todayUsageMinutes >= 30) WarningAmber else theme.textMuted,
-                        maxLines = 1,
-                        modifier = Modifier.testTag("launcher_wheel_usage_${app.packageName}")
-                    )
-                } else if (app.isException) {
-                    Text(
-                        text = stringResource(R.string.apps_badge_exempt),
-                        style = TextStyle(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 9.5.sp,
-                            letterSpacing = 0.5.sp
-                        ),
-                        color = SafeEmerald.copy(alpha = 0.85f),
+                        color = Color.White,
                         maxLines = 1
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (app.isPinnedFavorite) {
-                        Icon(
-                            imageVector = Icons.Filled.PushPin,
-                            contentDescription = null,
-                            tint = Color(0xFFD99A4E),
-                            modifier = Modifier.size(11.dp)
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(if (isFocused) lampColor else lampColor.copy(alpha = 0.32f))
                     )
                 }
             }
+        }
+
+        // Bottom-left daily usage or exempt tag
+        if (!isBlocked && app.shouldShowDailyUsage) {
+            Text(
+                text = stringResource(R.string.launcher_usage_minutes, app.todayUsageMinutes),
+                style = TextStyle(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 9.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (app.todayUsageMinutes >= 30) WarningAmber else theme.textMuted,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 5.dp)
+                    .testTag("launcher_wheel_usage_${app.packageName}")
+            )
+        } else if (!isBlocked && app.isException) {
+            Text(
+                text = stringResource(R.string.apps_badge_exempt),
+                style = TextStyle(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 8.5.sp,
+                    letterSpacing = 0.5.sp
+                ),
+                color = SafeEmerald.copy(alpha = 0.80f),
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = 5.dp)
+            )
+        }
+
+        // Bottom-right pin indicator
+        if (app.isPinnedFavorite) {
+            Icon(
+                imageVector = Icons.Filled.PushPin,
+                contentDescription = null,
+                tint = Color(0xFFD99A4E),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 5.dp)
+                    .size(11.dp)
+            )
         }
     }
 }

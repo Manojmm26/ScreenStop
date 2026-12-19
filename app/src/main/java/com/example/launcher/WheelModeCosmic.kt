@@ -389,10 +389,10 @@ fun CosmicStarChartMode(
                     ) {
                         val sameLetter = firstAlphabetKey(apps.getOrNull(i)) == firstAlphabetKey(apps.getOrNull(i + 1))
                         drawLine(
-                            color = if (sameLetter) stellar.copy(alpha = 0.28f) else violet.copy(alpha = 0.14f),
+                            color = if (sameLetter) stellar.copy(alpha = 0.20f) else violet.copy(alpha = 0.11f),
                             start = Offset(cx + axDp * dpToPx, cy + ayDp * dpToPx),
                             end = Offset(cx + bxDp * dpToPx, cy + byDp * dpToPx),
-                            strokeWidth = if (sameLetter) 1.3.dp.toPx() else 0.8.dp.toPx()
+                            strokeWidth = if (sameLetter) 1.0.dp.toPx() else 0.7.dp.toPx()
                         )
                     }
                 }
@@ -403,10 +403,10 @@ fun CosmicStarChartMode(
                     val lx = cx + (lockedCoord.xDp - camX) * dpToPx
                     val ly = cy + (lockedCoord.yDp - camY) * dpToPx
                     drawLine(
-                        color = activeAccent.copy(alpha = 0.65f),
+                        color = activeAccent.copy(alpha = 0.50f),
                         start = Offset(cx, cy),
                         end = Offset(lx, ly),
-                        strokeWidth = 1.4.dp.toPx(),
+                        strokeWidth = 1.0.dp.toPx(),
                         pathEffect = dashEffect,
                         blendMode = BlendMode.Plus
                     )

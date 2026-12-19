@@ -433,14 +433,14 @@ fun BiopunkSynapseBloomMode(
                     }
                     drawPath(
                         path = spinePath,
-                        color = theme.primaryAccent.copy(alpha = 0.22f * pulse),
-                        style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round),
+                        color = theme.primaryAccent.copy(alpha = 0.14f * pulse),
+                        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round),
                         blendMode = BlendMode.Plus
                     )
                     drawPath(
                         path = spinePath,
-                        color = theme.secondaryAccent.copy(alpha = 0.55f),
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                        color = theme.secondaryAccent.copy(alpha = 0.44f),
+                        style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
                     )
                 }
 
@@ -467,26 +467,26 @@ fun BiopunkSynapseBloomMode(
                     if (isFocused) {
                         drawPath(
                             path = tendrilPath,
-                            color = activeAccent.copy(alpha = (0.38f + clock.snapPulse * 0.28f) * pulse),
-                            style = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round),
+                            color = activeAccent.copy(alpha = (0.28f + clock.snapPulse * 0.26f) * pulse),
+                            style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
                             blendMode = BlendMode.Plus
                         )
                         drawPath(
                             path = tendrilPath,
-                            color = activeAccent.copy(alpha = 0.92f),
-                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                            color = activeAccent.copy(alpha = 0.88f),
+                            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
                         )
                     } else {
                         drawPath(
                             path = tendrilPath,
-                            color = theme.primaryAccent.copy(alpha = 0.16f * pulse),
-                            style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round),
+                            color = theme.primaryAccent.copy(alpha = 0.10f * pulse),
+                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
                             blendMode = BlendMode.Plus
                         )
                         drawPath(
                             path = tendrilPath,
-                            color = theme.secondaryAccent.copy(alpha = 0.42f),
-                            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                            color = theme.secondaryAccent.copy(alpha = 0.32f),
+                            style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
                 }
